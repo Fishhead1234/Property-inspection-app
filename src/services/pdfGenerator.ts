@@ -2,6 +2,62 @@ import { jsPDF } from 'jspdf';
 import type { InspectionReport } from '../types/inspection';
 
 /**
+ * Loads an image from a public R2 URL (or legacy dataUrl) and converts it to a
+ * JPEG data URL so jsPDF can embed WebP/remote photos reliably.
+ */
+async function loadPhotoForPdf(src: string): Promise<string | null> {
+  if (!src) return null;
+  if (src.startsWith('data:image/jpeg') || src.startsWith('data:image/png')) {
+    return src;
+  }
+
+  try {
+    let objectUrl: string | null = null;
+    let imgSrc = src;
+
+    if (src.startsWith('http://') || src.startsWith('https://')) {
+      const response = await fetch(src, { mode: 'cors' });
+      if (!response.ok) return null;
+      const blob = await response.blob();
+      objectUrl = URL.createObjectURL(blob);
+      imgSrc = objectUrl;
+    }
+
+    return await new Promise<string | null>((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth || img.width || 800;
+          canvas.height = img.naturalHeight || img.height || 600;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(null);
+            return;
+          }
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.85));
+        } catch {
+          resolve(null);
+        } finally {
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
+        }
+      };
+      img.onerror = () => {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        resolve(null);
+      };
+      img.src = imgSrc;
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Generates an executive A4 PDF Inspection Report directly in the client browser.
  * Capped to standard A4 (210 x 297 mm) with clean typography, page breaks, photo appendix,
  * and signature blocks.
@@ -329,6 +385,11 @@ export async function generateA4PDF(report: InspectionReport): Promise<Blob> {
   });
 
   if (allPhotosWithArea.length > 0) {
+    // Pre-fetch and convert all R2 / WebP photo URLs to JPEG data URLs for jsPDF
+    const resolvedPhotoDataUrls = await Promise.all(
+      allPhotosWithArea.map((entry) => loadPhotoForPdf(entry.photo.dataUrl))
+    );
+
     doc.addPage();
     currentY = margin + 12;
     renderRunningHeader();
@@ -350,7 +411,11 @@ export async function generateA4PDF(report: InspectionReport): Promise<Blob> {
     for (let i = 0; i < allPhotosWithArea.length; i += 2) {
       checkPageBreak(cardHeight + 4);
 
-      const renderSinglePhotoCard = (item: typeof allPhotosWithArea[0], x: number) => {
+      const renderSinglePhotoCard = (
+        item: typeof allPhotosWithArea[0],
+        resolvedDataUrl: string | null,
+        x: number
+      ) => {
         // Card frame
         doc.setFillColor(248, 250, 252);
         doc.setDrawColor(borderColor[0], borderColor[1], borderColor[2]);
@@ -389,7 +454,8 @@ export async function generateA4PDF(report: InspectionReport): Promise<Blob> {
 
         // Draw Image with exact original proportions
         try {
-          doc.addImage(item.photo.dataUrl, 'JPEG', renderX, renderY, renderW, renderH);
+          if (!resolvedDataUrl) throw new Error('Photo could not be loaded');
+          doc.addImage(resolvedDataUrl, 'JPEG', renderX, renderY, renderW, renderH);
         } catch (e) {
           doc.setFillColor(226, 232, 240);
           doc.rect(x + 2, currentY + 2, maxImgW, maxImgH, 'F');
@@ -419,11 +485,15 @@ export async function generateA4PDF(report: InspectionReport): Promise<Blob> {
       };
 
       // Photo 1 (Left column)
-      renderSinglePhotoCard(allPhotosWithArea[i], margin);
+      renderSinglePhotoCard(allPhotosWithArea[i], resolvedPhotoDataUrls[i], margin);
 
       // Photo 2 (Right column if exists)
       if (i + 1 < allPhotosWithArea.length) {
-        renderSinglePhotoCard(allPhotosWithArea[i + 1], margin + photoColWidth + 6);
+        renderSinglePhotoCard(
+          allPhotosWithArea[i + 1],
+          resolvedPhotoDataUrls[i + 1],
+          margin + photoColWidth + 6
+        );
       }
 
       currentY += cardHeight + 6;

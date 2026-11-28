@@ -10,6 +10,39 @@ export interface CloudSyncStatus {
   syncError: string | null;
 }
 
+function isBase64ImageDataUrl(value: string): boolean {
+  return /^data:image\/[a-zA-Z0-9.+-]+;base64,/i.test(value);
+}
+
+/**
+ * Ensures we never push base64 photo blobs into Supabase JSONB.
+ * Only public image URLs (e.g. Cloudflare R2 URLs) are synced to Supabase.
+ */
+function sanitizeReportForCloud(report: InspectionReport): InspectionReport {
+  let strippedCount = 0;
+  const sanitizedAreas = report.areas.map((area) => ({
+    ...area,
+    photos: (area.photos || []).filter((photo) => {
+      if (!photo.dataUrl || isBase64ImageDataUrl(photo.dataUrl)) {
+        strippedCount++;
+        return false;
+      }
+      return true;
+    })
+  }));
+
+  if (strippedCount > 0) {
+    console.warn(
+      `Skipped ${strippedCount} base64 photo(s) from Supabase sync to prevent database bloat. Only R2 URLs are saved in Supabase.`
+    );
+  }
+
+  return {
+    ...report,
+    areas: sanitizedAreas
+  };
+}
+
 export async function syncReportToCloud(
   report: InspectionReport,
   user: User | null = null
@@ -20,12 +53,13 @@ export async function syncReportToCloud(
   }
 
   try {
+    const cloudSafeReport = sanitizeReportForCloud(report);
     const payload = {
-      id: report.id,
+      id: cloudSafeReport.id,
       user_id: user ? user.id : null,
       user_email: user ? (user.email || 'authenticated-user') : 'team-shared',
-      property_address: report.propertyAddress || 'Untitled Property',
-      report_json: report,
+      property_address: cloudSafeReport.propertyAddress || 'Untitled Property',
+      report_json: cloudSafeReport,
       updated_at: new Date().toISOString()
     };
 

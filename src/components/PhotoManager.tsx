@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import type { InspectionPhoto } from '../types/inspection';
-import { compressMultipleImages, formatBytes } from '../utils/imageCompressor';
+import { formatBytes } from '../utils/imageCompressor';
+import { compressAndUploadMultiplePhotos } from '../services/photoUploadService';
 import {
   Camera,
   Image as ImageIcon,
@@ -16,10 +17,11 @@ import { MultiShotCameraModal } from './MultiShotCameraModal';
 interface Props {
   photos: InspectionPhoto[];
   areaName: string;
+  reportId?: string;
   onChange: (photos: InspectionPhoto[]) => void;
 }
 
-export const PhotoManager: React.FC<Props> = ({ photos, areaName, onChange }) => {
+export const PhotoManager: React.FC<Props> = ({ photos, areaName, reportId, onChange }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -46,14 +48,19 @@ export const PhotoManager: React.FC<Props> = ({ photos, areaName, onChange }) =>
     setCompressProgress({ current: 0, total: imageFiles.length });
 
     try {
-      const compressed = await compressMultipleImages(imageFiles, (curr, total) => {
-        setCompressProgress({ current: curr, total });
-      });
+      const uploaded = await compressAndUploadMultiplePhotos(
+        imageFiles,
+        (curr, total) => {
+          setCompressProgress({ current: curr, total });
+        },
+        { reportId }
+      );
 
-      onChange([...photos, ...compressed]);
+      onChange([...photos, ...uploaded]);
     } catch (err) {
-      console.error('Photo compression error:', err);
-      alert('Error compressing photos. Please try again.');
+      console.error('Photo compression/upload error:', err);
+      const msg = err instanceof Error ? err.message : 'Please try again.';
+      alert(`Error uploading photos to Cloudflare R2: ${msg}`);
     } finally {
       setIsCompressing(false);
       setCompressProgress(null);
@@ -131,7 +138,7 @@ export const PhotoManager: React.FC<Props> = ({ photos, areaName, onChange }) =>
         <div>
           <h4 className="photo-manager-title">Evidence Photos ({photos.length})</h4>
           <p className="photo-manager-desc">
-            Smart-compressed for high A4 clarity (1600px) with automatic size optimization
+            Smart-compressed (1280px max, WebP/JPEG &lt;200KB) and stored on Cloudflare R2
           </p>
         </div>
 
@@ -234,7 +241,7 @@ export const PhotoManager: React.FC<Props> = ({ photos, areaName, onChange }) =>
           <div className="flex-between text-xs font-semibold mb-xs">
             <span className="flex-center gap-xs text-accent">
               <Sparkles size={14} className="animate-spin" />
-              <span>Compressing &amp; Optimizing High-Res Photos...</span>
+              <span>Compressing &amp; Uploading Photos to Cloudflare R2...</span>
             </span>
             <span>
               {compressProgress.current} / {compressProgress.total}

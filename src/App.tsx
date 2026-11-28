@@ -8,7 +8,8 @@ import {
   deleteReport
 } from './services/storageService';
 import { downloadA4PDF } from './services/pdfGenerator';
-import { formatBytes, compressMultipleImages } from './utils/imageCompressor';
+import { formatBytes } from './utils/imageCompressor';
+import { compressAndUploadMultiplePhotos } from './services/photoUploadService';
 import { AreaSection } from './components/AreaSection';
 import { SignaturePad } from './components/SignaturePad';
 import { PDFPreviewModal } from './components/PDFPreviewModal';
@@ -259,17 +260,22 @@ export const App: React.FC = () => {
     setHubProgress({ current: 0, total: imageFiles.length });
 
     try {
-      const compressed = await compressMultipleImages(imageFiles, (curr, total) => {
-        setHubProgress({ current: curr, total });
-      });
+      const uploaded = await compressAndUploadMultiplePhotos(
+        imageFiles,
+        (curr, total) => {
+          setHubProgress({ current: curr, total });
+        },
+        { reportId: report.id }
+      );
 
       const updatedAreas = report.areas.map((a) =>
-        a.id === chosenAreaId ? { ...a, photos: [...(a.photos || []), ...compressed] } : a
+        a.id === chosenAreaId ? { ...a, photos: [...(a.photos || []), ...uploaded] } : a
       );
       setReport({ ...report, areas: updatedAreas });
     } catch (err) {
-      console.error('Hub photo compression error:', err);
-      alert('Error compressing photos. Please check file format and try again.');
+      console.error('Hub photo compression/upload error:', err);
+      const msg = err instanceof Error ? err.message : 'Please check file format and try again.';
+      alert(`Error uploading photos to Cloudflare R2: ${msg}`);
     } finally {
       setHubIsCompressing(false);
       setHubProgress(null);
@@ -789,6 +795,7 @@ export const App: React.FC = () => {
                       key={area.id}
                       area={area}
                       index={idx}
+                      reportId={report.id}
                       onUpdate={handleUpdateArea}
                       onDelete={report.areas.length > 1 ? () => handleDeleteArea(area.id) : undefined}
                     />
@@ -873,7 +880,7 @@ export const App: React.FC = () => {
                         <span>Smart Photo Compression Engine</span>
                       </h2>
                       <p className="card-subtitle mt-xs">
-                        High clarity for A4 documents (1600px max, 0.83 JPEG quality) without bloating file size
+                        Auto-compressed (1280px max, WebP/JPEG &lt;200KB) and stored on Cloudflare R2
                       </p>
                     </div>
 
@@ -1011,7 +1018,7 @@ export const App: React.FC = () => {
                       <div className="flex-between text-xs font-semibold mb-xs">
                         <span className="flex-center gap-xs text-accent">
                           <Sparkles size={14} className="animate-spin" />
-                          <span>Compressing &amp; Optimizing High-Res Photos...</span>
+                          <span>Compressing &amp; Uploading Photos to Cloudflare R2...</span>
                         </span>
                         <span>
                           {hubProgress.current} / {hubProgress.total}

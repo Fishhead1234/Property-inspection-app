@@ -4,7 +4,8 @@ export type ConditionRating = 'clean' | 'fair' | 'damaged' | 'na';
 
 export interface InspectionPhoto {
   id: string;
-  dataUrl: string; // Base64 compressed image (1600px max, JPEG 0.83 quality)
+  dataUrl: string; // Public Cloudflare R2 image URL (never base64 for new uploads)
+  r2Key?: string; // Optional Cloudflare R2 object key
   caption: string;
   originalSize: number; // in bytes
   compressedSize: number; // in bytes

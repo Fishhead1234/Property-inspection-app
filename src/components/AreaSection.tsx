@@ -6,11 +6,12 @@ import { ChevronDown, ChevronUp, Plus, Trash2, CheckCircle2, AlertTriangle, XCir
 interface Props {
   area: InspectionArea;
   index: number;
+  reportId?: string;
   onUpdate: (updatedArea: InspectionArea) => void;
   onDelete?: () => void;
 }
 
-export const AreaSection: React.FC<Props> = ({ area, index, onUpdate, onDelete }) => {
+export const AreaSection: React.FC<Props> = ({ area, index, reportId, onUpdate, onDelete }) => {
   const [isOpen, setIsOpen] = useState(index === 0);
   const [newItemName, setNewItemName] = useState('');
   const [showAddItem, setShowAddItem] = useState(false);
@@ -240,6 +241,7 @@ export const AreaSection: React.FC<Props> = ({ area, index, onUpdate, onDelete }
           <PhotoManager
             photos={area.photos}
             areaName={area.name}
+            reportId={reportId}
             onChange={(photos) => onUpdate({ ...area, photos })}
           />
 
