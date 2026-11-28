@@ -8,7 +8,8 @@ const ALLOWED_CONTENT_TYPES: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/jpg': 'jpg',
   'image/png': 'png',
-  'image/avif': 'avif'
+  'image/avif': 'avif',
+  'application/pdf': 'pdf'
 };
 
 interface UploadUrlRequestBody {
@@ -101,3 +102,4 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(500).json({ error: message });
   }
 }
+

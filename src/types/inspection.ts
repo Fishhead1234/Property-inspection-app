@@ -91,6 +91,7 @@ export interface InspectionReport {
   tenantSignatureUrl?: string | null;
   signedAt?: string | null; // UTC ISO timestamp when both parties signed & locked
   isLocked?: boolean; // Read-only condition locker state
+  propertyPackUrl?: string | null; // R2 or Google Drive link to floor plan / disclosures
   inspectorName: string;
   inspectorCompany: string;
   inspectorEmail: string;

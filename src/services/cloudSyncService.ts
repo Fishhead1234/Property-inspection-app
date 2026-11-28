@@ -80,7 +80,8 @@ export async function syncReportToCloud(
       landlord_signature_url: cloudSafeReport.landlordSignatureUrl || null,
       tenant_signature_url: cloudSafeReport.tenantSignatureUrl || null,
       signed_at: cloudSafeReport.signedAt || null,
-      is_locked: Boolean(cloudSafeReport.isLocked)
+      is_locked: Boolean(cloudSafeReport.isLocked),
+      property_pack_url: cloudSafeReport.propertyPackUrl || null
     };
 
     const { error } = await client
@@ -123,6 +124,7 @@ interface CloudInspectionRow {
   tenant_signature_url?: string | null;
   signed_at?: string | null;
   is_locked?: boolean | null;
+  property_pack_url?: string | null;
   report_json?: InspectionReport | null;
   updated_at?: string;
 }
@@ -141,7 +143,7 @@ export async function fetchReportsFromCloud(): Promise<{
     const extendedQuery = await client
       .from('inspections')
       .select(
-        'id, property_address, report_type, linked_move_in_id, landlord_signature_url, tenant_signature_url, signed_at, is_locked, report_json, updated_at'
+        'id, property_address, report_type, linked_move_in_id, landlord_signature_url, tenant_signature_url, signed_at, is_locked, property_pack_url, report_json, updated_at'
       )
       .order('updated_at', { ascending: false });
 
@@ -182,7 +184,8 @@ export async function fetchReportsFromCloud(): Promise<{
           landlordSignatureUrl: row.landlord_signature_url ?? raw.landlordSignatureUrl ?? null,
           tenantSignatureUrl: row.tenant_signature_url ?? raw.tenantSignatureUrl ?? null,
           signedAt: row.signed_at ?? raw.signedAt ?? null,
-          isLocked: Boolean(row.is_locked ?? raw.isLocked ?? false)
+          isLocked: Boolean(row.is_locked ?? raw.isLocked ?? false),
+          propertyPackUrl: row.property_pack_url ?? raw.propertyPackUrl ?? null
         };
         cloudReports.push(report);
         // Mirror to local IndexedDB for fast offline retrieval

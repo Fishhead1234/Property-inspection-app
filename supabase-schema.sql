@@ -15,6 +15,7 @@ create table if not exists public.inspections (
   tenant_signature_url text,
   signed_at timestamp with time zone,
   is_locked boolean not null default false,
+  property_pack_url text,
   report_json jsonb not null,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null,
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null

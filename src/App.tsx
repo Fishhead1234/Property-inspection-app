@@ -16,6 +16,8 @@ import { PDFPreviewModal } from './components/PDFPreviewModal';
 import { DashboardView } from './components/DashboardView';
 import { MultiShotCameraModal } from './components/MultiShotCameraModal';
 import { AuthModal } from './components/AuthModal';
+import { OpenHouseTab } from './components/OpenHouseTab';
+import { OpenHouseVisitorPage } from './components/OpenHouseVisitorPage';
 import type { User } from '@supabase/supabase-js';
 import { subscribeToAuthChanges, getCurrentUser } from './services/authService';
 import { syncReportToCloud, fetchReportsFromCloud, deleteReportFromCloud } from './services/cloudSyncService';
@@ -43,14 +45,29 @@ import {
   Lock,
   Link2,
   Share2,
-  Columns2
+  Columns2,
+  QrCode
 } from 'lucide-react';
 
+function getOpenHousePropertyIdFromPath(): string | null {
+  if (typeof window === 'undefined') return null;
+  const match = window.location.pathname.match(/^\/open-house\/([^/]+)\/?$/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 export const App: React.FC = () => {
+  const openHousePropertyId = getOpenHousePropertyIdFromPath();
+  if (openHousePropertyId) {
+    return <OpenHouseVisitorPage propertyId={openHousePropertyId} />;
+  }
+  return <InspectNowWorkspace />;
+};
+
+const InspectNowWorkspace: React.FC = () => {
   const [currentView, setCurrentView] = useState<'dashboard' | 'editor'>('dashboard');
   const [savedReports, setSavedReports] = useState<InspectionReport[]>([]);
   const [report, setReport] = useState<InspectionReport>(createDefaultNewReport);
-  const [activeTab, setActiveTab] = useState<'details' | 'areas' | 'photos' | 'signatures'>('details');
+  const [activeTab, setActiveTab] = useState<'details' | 'areas' | 'photos' | 'signatures' | 'open-house'>('details');
   const [previewTarget, setPreviewTarget] = useState<InspectionReport | null>(null);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -770,6 +787,15 @@ export const App: React.FC = () => {
               >
                 <PenTool size={15} />
                 <span>4. Sign &amp; Close</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('open-house')}
+                className={`nav-tab-btn ${activeTab === 'open-house' ? 'active' : ''}`}
+              >
+                <QrCode size={15} />
+                <span>5. Open House</span>
               </button>
             </nav>
 
@@ -1620,6 +1646,18 @@ export const App: React.FC = () => {
                   </div>
                 </div>
               </div>
+            )}
+
+            {/* ==========================================================================
+                TAB 5: OPEN-HOUSE QR SIGN-IN & PROPERTY PACK SENDER
+                ========================================================================== */}
+            {activeTab === 'open-house' && (
+              <OpenHouseTab
+                report={report}
+                onUpdatePropertyPackUrl={(propertyPackUrl) =>
+                  setReport({ ...report, propertyPackUrl })
+                }
+              />
             )}
           </div>
         )}
