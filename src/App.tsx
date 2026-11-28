@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import type { InspectionReport, InspectionArea, InspectionType } from './types/inspection';
+import { toReportType, type InspectionReport, type InspectionArea, type InspectionType } from './types/inspection';
 import {
   createDefaultNewReport,
   createSampleDemoReport,
@@ -7,9 +7,9 @@ import {
   getAllReports,
   deleteReport
 } from './services/storageService';
-import { downloadA4PDF } from './services/pdfGenerator';
+import { downloadA4PDF, shareOrDownloadA4PDF } from './services/pdfGenerator';
 import { formatBytes } from './utils/imageCompressor';
-import { compressAndUploadMultiplePhotos } from './services/photoUploadService';
+import { compressAndUploadMultiplePhotos, uploadSignatureToR2 } from './services/photoUploadService';
 import { AreaSection } from './components/AreaSection';
 import { SignaturePad } from './components/SignaturePad';
 import { PDFPreviewModal } from './components/PDFPreviewModal';
@@ -39,7 +39,11 @@ import {
   FolderOpen,
   Image as ImageIcon,
   UploadCloud,
-  Cloud
+  Cloud,
+  Lock,
+  Link2,
+  Share2,
+  Columns2
 } from 'lucide-react';
 
 export const App: React.FC = () => {
@@ -216,12 +220,145 @@ export const App: React.FC = () => {
     setShowPreviewModal(true);
   };
 
+  const findLinkedMoveIn = useCallback(
+    (target: InspectionReport): InspectionReport | null => {
+      if (!target.linkedMoveInId) return null;
+      return savedReports.find((r) => r.id === target.linkedMoveInId) || null;
+    },
+    [savedReports]
+  );
+
+  const isLocked = Boolean(report.isLocked);
+  const linkedMoveInReport = findLinkedMoveIn(report);
+
+  const availableMoveInReports = savedReports
+    .filter(
+      (r) =>
+        r.id !== report.id &&
+        (r.inspectionType === 'move-in' || r.reportType === 'move_in')
+    )
+    .sort((a, b) => {
+      const addr = (report.propertyAddress || '').trim().toLowerCase();
+      if (!addr) return 0;
+      const aMatch = (a.propertyAddress || '').trim().toLowerCase() === addr ? 1 : 0;
+      const bMatch = (b.propertyAddress || '').trim().toLowerCase() === addr ? 1 : 0;
+      return bMatch - aMatch;
+    });
+
+  const handleLinkMoveIn = (moveInId: string) => {
+    if (isLocked) return;
+    if (!moveInId) {
+      setReport({ ...report, linkedMoveInId: null });
+      return;
+    }
+
+    const source = savedReports.find((r) => r.id === moveInId);
+    if (!source) {
+      setReport({ ...report, linkedMoveInId: moveInId });
+      return;
+    }
+
+    // Check if the current Move-Out report has any photos or edits yet; if clean, mirror rooms & items 1:1
+    const hasAnyPhotos = report.areas.some(
+      (a) => (a.photos?.length || 0) > 0 || a.items.some((i) => Boolean(i.photo))
+    );
+
+    const alignedAreas: InspectionArea[] = !hasAnyPhotos
+      ? source.areas.map((srcArea) => ({
+          id: 'area_mo_' + srcArea.id,
+          name: srcArea.name,
+          overallCondition: 'clean',
+          notes: '',
+          items: srcArea.items.map((srcItem) => ({
+            id: 'item_mo_' + srcItem.id,
+            name: srcItem.name,
+            condition: 'clean',
+            comment: ''
+          })),
+          photos: []
+        }))
+      : report.areas;
+
+    setReport({
+      ...report,
+      linkedMoveInId: source.id,
+      propertyAddress: report.propertyAddress || source.propertyAddress,
+      tenantName: report.tenantName || source.tenantName,
+      landlordName: report.landlordName || source.landlordName,
+      areas: alignedAreas
+    });
+  };
+
+  const handleDualPartySignature = async (role: 'landlord' | 'tenant', rawSignatureData: string) => {
+    if (isLocked) return;
+
+    const uploadedUrl = rawSignatureData
+      ? await uploadSignatureToR2(rawSignatureData, report.id, role)
+      : '';
+
+    setReport((prev) => {
+      if (prev.isLocked) return prev;
+
+      const nextLandlordUrl =
+        role === 'landlord'
+          ? uploadedUrl || null
+          : prev.landlordSignatureUrl || prev.signatures?.inspector?.signatureData || null;
+      const nextTenantUrl =
+        role === 'tenant'
+          ? uploadedUrl || null
+          : prev.tenantSignatureUrl || prev.signatures?.tenant?.signatureData || null;
+
+      const bothSigned = Boolean(nextLandlordUrl && nextTenantUrl);
+      const lockTimestamp = bothSigned ? new Date().toISOString() : prev.signedAt || null;
+
+      const nextReport: InspectionReport = {
+        ...prev,
+        landlordSignatureUrl: nextLandlordUrl,
+        tenantSignatureUrl: nextTenantUrl,
+        signedAt: lockTimestamp,
+        isLocked: bothSigned,
+        signatures: {
+          ...prev.signatures,
+          ...(role === 'landlord'
+            ? {
+                inspector: {
+                  name: prev.inspectorName || prev.landlordName || 'Landlord / Agent',
+                  signatureData: uploadedUrl,
+                  date: prev.inspectionDate
+                }
+              }
+            : {
+                tenant: {
+                  name: prev.tenantName || 'Tenant',
+                  signatureData: uploadedUrl,
+                  date: prev.inspectionDate
+                }
+              })
+        }
+      };
+
+      return nextReport;
+    });
+  };
+
   const handleDownloadReport = async (target: InspectionReport) => {
     setIsExporting(true);
     try {
-      await downloadA4PDF(target);
+      await downloadA4PDF(target, findLinkedMoveIn(target));
     } catch (err) {
       console.error('Failed to download PDF:', err);
+      alert('Error generating A4 PDF. Please check your photos and try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleShareOrDownloadReport = async (target: InspectionReport) => {
+    setIsExporting(true);
+    try {
+      await shareOrDownloadA4PDF(target, findLinkedMoveIn(target));
+    } catch (err) {
+      console.error('Failed to share/download PDF:', err);
       alert('Error generating A4 PDF. Please check your photos and try again.');
     } finally {
       setIsExporting(false);
@@ -239,6 +376,7 @@ export const App: React.FC = () => {
   const currentUploadTargetId = hubTargetAreaId || (report.areas[0]?.id ?? '');
 
   const handleHubFiles = async (fileList: File[], overrideTargetId?: string) => {
+    if (isLocked) return;
     const chosenAreaId = overrideTargetId || currentUploadTargetId;
     if (!chosenAreaId) {
       alert('Please select a room to add photos to.');
@@ -345,14 +483,24 @@ export const App: React.FC = () => {
     setShowAddAreaModal(false);
   };
 
-  // Metrics for active report in editor
-  const totalPhotos = report.areas.reduce((acc, a) => acc + (a.photos?.length || 0), 0);
+  // Metrics for active report in editor (includes both room-level and item-level photos)
+  const totalPhotos = report.areas.reduce(
+    (acc, a) =>
+      acc + (a.photos?.length || 0) + (a.items?.filter((i) => Boolean(i.photo)).length || 0),
+    0
+  );
   const totalOriginalBytes = report.areas.reduce(
-    (acc, a) => acc + (a.photos?.reduce((pAcc, p) => pAcc + p.originalSize, 0) || 0),
+    (acc, a) =>
+      acc +
+      (a.photos?.reduce((pAcc, p) => pAcc + p.originalSize, 0) || 0) +
+      (a.items?.reduce((iAcc, i) => iAcc + (i.photo?.originalSize || 0), 0) || 0),
     0
   );
   const totalCompressedBytes = report.areas.reduce(
-    (acc, a) => acc + (a.photos?.reduce((pAcc, p) => pAcc + p.compressedSize, 0) || 0),
+    (acc, a) =>
+      acc +
+      (a.photos?.reduce((pAcc, p) => pAcc + p.compressedSize, 0) || 0) +
+      (a.items?.reduce((iAcc, i) => iAcc + (i.photo?.compressedSize || 0), 0) || 0),
     0
   );
   const totalSavings =
@@ -535,6 +683,34 @@ export const App: React.FC = () => {
              INSPECTION EDITOR VIEW
              ========================================================================== */
           <div>
+            {/* Locked & Timestamped Condition Locker Banner */}
+            {isLocked && (
+              <div className="locked-banner">
+                <div className="locked-banner-left">
+                  <Lock size={18} className="text-emerald-400 shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold text-emerald-300 uppercase tracking-wider">
+                      Condition Locker Sealed • Read-Only
+                    </div>
+                    <p className="text-xs text-slate-200">
+                      Signed by both Landlord/Agent and Tenant
+                      {report.signedAt ? ` at ${new Date(report.signedAt).toUTCString()}` : ''}.
+                      Photos and notes are permanently locked.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleShareOrDownloadReport(report)}
+                  disabled={isExporting}
+                  className="btn-primary btn-sm flex-center gap-xs"
+                >
+                  <Share2 size={13} />
+                  <span>{isExporting ? 'Preparing...' : 'Share / Download PDF'}</span>
+                </button>
+              </div>
+            )}
+
             {/* Breadcrumb & Property Title Quick Bar */}
             <div className="editor-top-bar mb-md">
               <div className="flex-between flex-wrap gap-xs">
@@ -619,6 +795,7 @@ export const App: React.FC = () => {
                       <label className="input-label">Property Address *</label>
                       <input
                         type="text"
+                        disabled={isLocked}
                         value={report.propertyAddress}
                         onChange={(e) => setReport({ ...report, propertyAddress: e.target.value })}
                         placeholder="e.g. 142 Oceanview Parade, Apt 4B, Sydney"
@@ -629,10 +806,17 @@ export const App: React.FC = () => {
                     <div>
                       <label className="input-label">Inspection Type</label>
                       <select
+                        disabled={isLocked}
                         value={report.inspectionType}
-                        onChange={(e) =>
-                          setReport({ ...report, inspectionType: e.target.value as InspectionType })
-                        }
+                        onChange={(e) => {
+                          const nextType = e.target.value as InspectionType;
+                          setReport({
+                            ...report,
+                            inspectionType: nextType,
+                            reportType: toReportType(nextType),
+                            linkedMoveInId: nextType === 'move-out' ? report.linkedMoveInId : null
+                          });
+                        }}
                       >
                         <option value="move-in">Move-in Condition Report</option>
                         <option value="move-out">Move-out / Bond Inspection</option>
@@ -641,6 +825,59 @@ export const App: React.FC = () => {
                       </select>
                     </div>
                   </div>
+
+                  {/* Move-Out Condition Locker: Link Original Move-In Inspection */}
+                  {report.inspectionType === 'move-out' && (
+                    <div className="condition-locker-card">
+                      <div className="flex-between flex-wrap gap-xs mb-xs">
+                        <div className="flex items-center gap-xs">
+                          <Link2 size={16} className="text-sky-400" />
+                          <h3 className="text-sm font-bold text-white">
+                            Move-In / Move-Out Photo Condition Locker
+                          </h3>
+                        </div>
+                        {linkedMoveInReport && (
+                          <span className="comparison-mode-pill">
+                            <Columns2 size={11} /> Side-by-Side Comparison Active
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-300 mb-sm">
+                        Select the original Move-In inspection for this property to display baseline
+                        photos and notes side-by-side during your room-by-room Move-Out walkthrough.
+                      </p>
+
+                      {availableMoveInReports.length === 0 ? (
+                        <p className="text-xs text-amber-300">
+                          No Move-In inspections found yet. Create a Move-In inspection first to enable
+                          side-by-side comparison.
+                        </p>
+                      ) : (
+                        <select
+                          disabled={isLocked}
+                          value={report.linkedMoveInId || ''}
+                          onChange={(e) => handleLinkMoveIn(e.target.value)}
+                          className="hub-room-select w-full"
+                        >
+                          <option value="">-- Select Original Move-In Inspection --</option>
+                          {availableMoveInReports.map((mi) => {
+                            const miPhotoCount = mi.areas.reduce(
+                              (acc, a) =>
+                                acc +
+                                (a.photos?.length || 0) +
+                                a.items.filter((i) => Boolean(i.photo)).length,
+                              0
+                            );
+                            return (
+                              <option key={mi.id} value={mi.id}>
+                                {mi.propertyAddress || 'Untitled Property'} • Move-In ({mi.inspectionDate}) • {miPhotoCount} photos
+                              </option>
+                            );
+                          })}
+                        </select>
+                      )}
+                    </div>
+                  )}
 
                   <div className="form-grid-3 mb-md">
                     <div>
@@ -736,6 +973,7 @@ export const App: React.FC = () => {
                     Summarize overall property state, smoke alarms, utility meters, or general maintenance
                   </p>
                   <textarea
+                    disabled={isLocked}
                     value={report.generalSummary}
                     onChange={(e) => setReport({ ...report, generalSummary: e.target.value })}
                     rows={4}
@@ -778,28 +1016,75 @@ export const App: React.FC = () => {
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setShowAddAreaModal(true)}
-                    className="btn-secondary btn-sm flex-center gap-xs"
-                  >
-                    <Plus size={14} />
-                    <span>Add Custom Room</span>
-                  </button>
+                  {!isLocked && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddAreaModal(true)}
+                      className="btn-secondary btn-sm flex-center gap-xs"
+                    >
+                      <Plus size={14} />
+                      <span>Add Custom Room</span>
+                    </button>
+                  )}
                 </div>
+
+                {/* Move-Out Quick Comparison Status Bar */}
+                {report.inspectionType === 'move-out' && (
+                  <div className="condition-locker-card mb-md">
+                    <div className="flex-between flex-wrap gap-xs">
+                      <div className="flex items-center gap-xs">
+                        <Columns2 size={15} className="text-sky-400" />
+                        <span className="text-xs font-semibold text-slate-200">
+                          {linkedMoveInReport
+                            ? `Comparing side-by-side with Move-In (${linkedMoveInReport.inspectionDate})`
+                            : 'Link a Move-In inspection to unlock side-by-side item photo comparison'}
+                        </span>
+                      </div>
+                      {!isLocked && availableMoveInReports.length > 0 && (
+                        <select
+                          value={report.linkedMoveInId || ''}
+                          onChange={(e) => handleLinkMoveIn(e.target.value)}
+                          className="hub-room-select text-xs"
+                        >
+                          <option value="">No Move-In Linked</option>
+                          {availableMoveInReports.map((mi) => (
+                            <option key={mi.id} value={mi.id}>
+                              {mi.propertyAddress || 'Untitled'} ({mi.inspectionDate})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* List of Area Accordions */}
                 <div className="space-y-md">
-                  {report.areas.map((area, idx) => (
-                    <AreaSection
-                      key={area.id}
-                      area={area}
-                      index={idx}
-                      reportId={report.id}
-                      onUpdate={handleUpdateArea}
-                      onDelete={report.areas.length > 1 ? () => handleDeleteArea(area.id) : undefined}
-                    />
-                  ))}
+                  {report.areas.map((area, idx) => {
+                    const matchedMoveInArea = linkedMoveInReport
+                      ? linkedMoveInReport.areas.find(
+                          (ma) => ma.name.trim().toLowerCase() === area.name.trim().toLowerCase()
+                        ) || linkedMoveInReport.areas[idx]
+                      : undefined;
+
+                    return (
+                      <AreaSection
+                        key={area.id}
+                        area={area}
+                        index={idx}
+                        reportId={report.id}
+                        linkedMoveInArea={matchedMoveInArea}
+                        linkedMoveInDate={linkedMoveInReport?.inspectionDate}
+                        isLocked={isLocked}
+                        onUpdate={handleUpdateArea}
+                        onDelete={
+                          !isLocked && report.areas.length > 1
+                            ? () => handleDeleteArea(area.id)
+                            : undefined
+                        }
+                      />
+                    );
+                  })}
                 </div>
 
                 {/* Add Custom Room Modal */}
@@ -953,6 +1238,7 @@ export const App: React.FC = () => {
                   />
 
                   {/* 3 Prominent Action Buttons */}
+                  {!isLocked && (
                   <div className="photo-actions-grid">
                     <button
                       type="button"
@@ -987,6 +1273,7 @@ export const App: React.FC = () => {
                       <span>Load from Folder</span>
                     </button>
                   </div>
+                  )}
 
                   {/* Drag & Drop Zone */}
                   <div
@@ -1249,50 +1536,44 @@ export const App: React.FC = () => {
 
                 {/* Digital Signatures Grid */}
                 <div className="content-card">
-                  <h2 className="card-title mb-xs">Digital Signatures &amp; Declarations</h2>
-                  <p className="card-subtitle mb-md">
-                    Official sign-off for certified inclusion in the final A4 PDF
-                  </p>
+                  <div className="flex-between flex-wrap gap-xs mb-xs">
+                    <div>
+                      <h2 className="card-title">Dual-Party Digital Sign-Off &amp; Condition Lock</h2>
+                      <p className="card-subtitle">
+                        Once both Landlord / Agent and Tenant sign below, this report locks with a
+                        verified UTC timestamp so all photos and notes become read-only.
+                      </p>
+                    </div>
+                    {isLocked && (
+                      <span className="locked-pill-badge">
+                        <Lock size={11} /> Locked UTC
+                      </span>
+                    )}
+                  </div>
 
-                  <div className="form-grid-2">
-                    {/* Inspector Signature */}
+                  <div className="form-grid-2 mt-md">
+                    {/* Landlord / Agent Signature */}
                     <SignaturePad
-                      title="Inspector Sign-Off"
-                      signerName={report.inspectorName || 'Lead Inspector'}
-                      initialSignature={report.signatures?.inspector?.signatureData}
-                      onSave={(signatureData) =>
-                        setReport({
-                          ...report,
-                          signatures: {
-                            ...report.signatures,
-                            inspector: {
-                              name: report.inspectorName || 'Alex Mercer',
-                              signatureData,
-                              date: report.inspectionDate
-                            }
-                          }
-                        })
+                      title="Landlord / Agent Sign-Off"
+                      signerName={report.inspectorName || report.landlordName || 'Landlord / Agent'}
+                      initialSignature={
+                        report.landlordSignatureUrl || report.signatures?.inspector?.signatureData
                       }
+                      disabled={isLocked}
+                      signedTimestamp={report.signedAt}
+                      onSave={(signatureData) => handleDualPartySignature('landlord', signatureData)}
                     />
 
                     {/* Tenant / Client Signature */}
                     <SignaturePad
-                      title="Tenant / Client Acknowledgement"
+                      title="Tenant Acknowledgement"
                       signerName={report.tenantName || 'Tenant / Client'}
-                      initialSignature={report.signatures?.tenant?.signatureData}
-                      onSave={(signatureData) =>
-                        setReport({
-                          ...report,
-                          signatures: {
-                            ...report.signatures,
-                            tenant: {
-                              name: report.tenantName || 'Tenant',
-                              signatureData,
-                              date: report.inspectionDate
-                            }
-                          }
-                        })
+                      initialSignature={
+                        report.tenantSignatureUrl || report.signatures?.tenant?.signatureData
                       }
+                      disabled={isLocked}
+                      signedTimestamp={report.signedAt}
+                      onSave={(signatureData) => handleDualPartySignature('tenant', signatureData)}
                     />
                   </div>
                 </div>
@@ -1300,10 +1581,17 @@ export const App: React.FC = () => {
                 {/* Complete & Export CTA */}
                 <div className="content-card bg-gradient-to-r from-sky-950/80 to-blue-900/60 border-sky-800/40 text-center py-lg">
                   <CheckCircle2 size={36} className="text-emerald-400 mx-auto mb-xs" />
-                  <h3 className="text-base font-bold text-white mb-2xs">Inspection Ready for A4 Export</h3>
+                  <h3 className="text-base font-bold text-white mb-2xs">
+                    {isLocked
+                      ? 'Condition Report Locked & Ready to Share'
+                      : 'Inspection Ready for Timestamped A4 PDF'}
+                  </h3>
                   <p className="text-xs text-slate-300 max-w-md mx-auto mb-md">
-                    All {report.areas.length} rooms, {totalChecks} checks, {totalPhotos} compressed evidence photos,
-                    and signatures are compiled into a print-ready A4 document.
+                    {report.areas.length} rooms, {totalChecks} checks, {totalPhotos} R2 evidence photos
+                    {linkedMoveInReport ? ', side-by-side Move-In comparison' : ''}
+                    {report.signedAt
+                      ? `, sealed ${new Date(report.signedAt).toUTCString()}`
+                      : ''}.
                   </p>
 
                   <div className="flex-center gap-sm flex-wrap">
@@ -1321,12 +1609,13 @@ export const App: React.FC = () => {
 
                     <button
                       type="button"
-                      onClick={() => handleDownloadReport(report)}
+                      onClick={() => handleShareOrDownloadReport(report)}
                       disabled={isExporting}
                       className="btn-primary flex-center gap-xs"
                     >
-                      <Download size={15} />
-                      <span>{isExporting ? 'Generating A4 PDF...' : 'Download A4 PDF Now'}</span>
+                      <Share2 size={15} />
+                      <Download size={14} />
+                      <span>{isExporting ? 'Generating PDF...' : '1-Tap Share / Download PDF'}</span>
                     </button>
                   </div>
                 </div>
@@ -1393,6 +1682,7 @@ export const App: React.FC = () => {
       {showPreviewModal && (
         <PDFPreviewModal
           report={previewTarget || report}
+          linkedMoveInReport={findLinkedMoveIn(previewTarget || report)}
           onClose={() => {
             setShowPreviewModal(false);
             setPreviewTarget(null);

@@ -19,7 +19,8 @@ import {
   ArrowRight,
   Cloud,
   RefreshCw,
-  Database
+  Database,
+  Lock
 } from 'lucide-react';
 
 interface Props {
@@ -266,7 +267,10 @@ export const DashboardView: React.FC<Props> = ({
           <div className="property-cards-grid">
             {filteredReports.map((item) => {
               const photoCount = item.areas.reduce(
-                (acc, a) => acc + (a.photos?.length || 0),
+                (acc, a) =>
+                  acc +
+                  (a.photos?.length || 0) +
+                  (a.items?.filter((it) => Boolean(it.photo)).length || 0),
                 0
               );
               const flaggedCount = item.areas.reduce(
@@ -315,9 +319,16 @@ export const DashboardView: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    <span className={`badge-type-pill ${item.inspectionType}`}>
-                      {typeBadge}
-                    </span>
+                    <div className="flex items-center gap-xs">
+                      {item.isLocked && (
+                        <span className="locked-pill-badge" title="Dual-party signed & locked">
+                          <Lock size={10} /> Locked
+                        </span>
+                      )}
+                      <span className={`badge-type-pill ${item.inspectionType}`}>
+                        {typeBadge}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Card Stats Pills */}

@@ -62,7 +62,10 @@ async function loadPhotoForPdf(src: string): Promise<string | null> {
  * Capped to standard A4 (210 x 297 mm) with clean typography, page breaks, photo appendix,
  * and signature blocks.
  */
-export async function generateA4PDF(report: InspectionReport): Promise<Blob> {
+export async function generateA4PDF(
+  report: InspectionReport,
+  linkedMoveInReport?: InspectionReport | null
+): Promise<Blob> {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -75,6 +78,10 @@ export async function generateA4PDF(report: InspectionReport): Promise<Blob> {
   const margin = 14;
   const contentWidth = pageWidth - margin * 2;
   let currentY = margin;
+  const generatedAtUtc = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  const lockedAtUtc = report.signedAt
+    ? new Date(report.signedAt).toISOString().replace('T', ' ').slice(0, 19) + ' UTC'
+    : null;
 
   const primaryColor = [15, 23, 42]; // Slate 900 #0F172A
   const accentColor = [2, 132, 199]; // Sky 600 #0284C7
@@ -123,6 +130,23 @@ export async function generateA4PDF(report: InspectionReport): Promise<Blob> {
   doc.setTextColor(224, 242, 254);
   const typeLabel = report.inspectionType.toUpperCase().replace('-', ' ') + ' INSPECTION';
   doc.text(`${typeLabel} • ${report.inspectorCompany || 'InspectNow Official'}`, margin + 8, currentY + 19);
+
+  if (report.isLocked && lockedAtUtc) {
+    doc.setFillColor(16, 185, 129);
+    doc.roundedRect(margin + contentWidth - 54, currentY + 5, 48, 15, 2, 2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text('LOCKED & VERIFIED', margin + contentWidth - 30, currentY + 11, { align: 'center' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6);
+    doc.text(lockedAtUtc, margin + contentWidth - 30, currentY + 16.5, { align: 'center' });
+  } else {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(148, 163, 184);
+    doc.text(`Generated: ${generatedAtUtc}`, margin + contentWidth - 6, currentY + 19, { align: 'right' });
+  }
 
   currentY += 32;
 
@@ -203,7 +227,10 @@ export async function generateA4PDF(report: InspectionReport): Promise<Blob> {
   const cleanCount = report.areas.filter(a => a.overallCondition === 'clean').length;
   const fairCount = report.areas.filter(a => a.overallCondition === 'fair').length;
   const damagedCount = report.areas.filter(a => a.overallCondition === 'damaged').length;
-  const totalPhotos = report.areas.reduce((acc, a) => acc + (a.photos?.length || 0), 0);
+  const totalPhotos = report.areas.reduce(
+    (acc, a) => acc + (a.photos?.length || 0) + (a.items?.filter((i) => Boolean(i.photo)).length || 0),
+    0
+  );
 
   const pillWidth = (contentWidth - 9) / 4;
   const renderStatPill = (x: number, label: string, val: string, bg: number[], textColor: number[]) => {
@@ -372,11 +399,186 @@ export async function generateA4PDF(report: InspectionReport): Promise<Blob> {
   });
 
   // ==========================================
+  // SIDE-BY-SIDE MOVE-IN VS MOVE-OUT COMPARISON (IF LINKED)
+  // ==========================================
+  if (report.inspectionType === 'move-out' && linkedMoveInReport) {
+    interface ComparisonRow {
+      areaName: string;
+      itemName: string;
+      moveInCondition: string;
+      moveInComment: string;
+      moveInPhotoUrl?: string;
+      moveInTakenAt?: string;
+      moveOutCondition: string;
+      moveOutComment: string;
+      moveOutPhotoUrl?: string;
+      moveOutTakenAt?: string;
+    }
+
+    const comparisonRows: ComparisonRow[] = [];
+    report.areas.forEach((area, areaIdx) => {
+      const moveInArea =
+        linkedMoveInReport.areas.find(
+          (a) => a.name.trim().toLowerCase() === area.name.trim().toLowerCase()
+        ) || linkedMoveInReport.areas[areaIdx];
+
+      area.items.forEach((item, itemIdx) => {
+        const moveInItem =
+          moveInArea?.items.find(
+            (mi) => mi.name.trim().toLowerCase() === item.name.trim().toLowerCase()
+          ) || moveInArea?.items[itemIdx];
+
+        if (item.photo?.dataUrl || moveInItem?.photo?.dataUrl || item.condition !== moveInItem?.condition) {
+          comparisonRows.push({
+            areaName: area.name,
+            itemName: item.name,
+            moveInCondition: (moveInItem?.condition || 'clean').toUpperCase(),
+            moveInComment: moveInItem?.comment || 'No Move-In note',
+            moveInPhotoUrl: moveInItem?.photo?.dataUrl,
+            moveInTakenAt: moveInItem?.photo?.takenAt,
+            moveOutCondition: item.condition.toUpperCase(),
+            moveOutComment: item.comment || 'No Move-Out note',
+            moveOutPhotoUrl: item.photo?.dataUrl,
+            moveOutTakenAt: item.photo?.takenAt
+          });
+        }
+      });
+    });
+
+    if (comparisonRows.length > 0) {
+      const resolvedMoveIn = await Promise.all(
+        comparisonRows.map((row) => (row.moveInPhotoUrl ? loadPhotoForPdf(row.moveInPhotoUrl) : Promise.resolve(null)))
+      );
+      const resolvedMoveOut = await Promise.all(
+        comparisonRows.map((row) => (row.moveOutPhotoUrl ? loadPhotoForPdf(row.moveOutPhotoUrl) : Promise.resolve(null)))
+      );
+
+      doc.addPage();
+      currentY = margin + 12;
+      renderRunningHeader();
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+      doc.text('MOVE-IN vs MOVE-OUT SIDE-BY-SIDE COMPARISON', margin, currentY);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(textMuted[0], textMuted[1], textMuted[2]);
+      doc.text(
+        `Move-In Baseline: ${linkedMoveInReport.inspectionDate}  |  Move-Out Inspection: ${report.inspectionDate}`,
+        margin,
+        currentY + 4.5
+      );
+      currentY += 10;
+
+      const colW = (contentWidth - 6) / 2;
+      const boxImgH = 44;
+      const rowCardH = boxImgH + 22;
+
+      comparisonRows.forEach((row, idx) => {
+        checkPageBreak(rowCardH + 6);
+
+        // Item banner
+        doc.setFillColor(241, 245, 249);
+        doc.roundedRect(margin, currentY, contentWidth, 6.5, 1, 1, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+        doc.text(`${row.areaName} — ${row.itemName}`, margin + 3, currentY + 4.5);
+        currentY += 7.5;
+
+        const drawSide = (
+          x: number,
+          label: string,
+          cond: string,
+          comment: string,
+          imgData: string | null,
+          takenAt: string | undefined,
+          headerRgb: number[]
+        ) => {
+          doc.setFillColor(248, 250, 252);
+          doc.setDrawColor(borderColor[0], borderColor[1], borderColor[2]);
+          doc.roundedRect(x, currentY, colW, rowCardH - 7.5, 1.5, 1.5, 'FD');
+
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7);
+          doc.setTextColor(headerRgb[0], headerRgb[1], headerRgb[2]);
+          doc.text(`${label} (${cond})`, x + 2.5, currentY + 4.5);
+
+          if (takenAt) {
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(6);
+            doc.setTextColor(textMuted[0], textMuted[1], textMuted[2]);
+            const utc = new Date(takenAt).toISOString().replace('T', ' ').slice(0, 16) + 'Z';
+            doc.text(utc, x + colW - 2.5, currentY + 4.5, { align: 'right' });
+          }
+
+          if (imgData) {
+            try {
+              doc.addImage(imgData, 'JPEG', x + 2.5, currentY + 6.5, colW - 5, boxImgH - 4);
+            } catch {
+              doc.setFillColor(226, 232, 240);
+              doc.rect(x + 2.5, currentY + 6.5, colW - 5, boxImgH - 4, 'F');
+            }
+          } else {
+            doc.setFillColor(241, 245, 249);
+            doc.rect(x + 2.5, currentY + 6.5, colW - 5, boxImgH - 4, 'F');
+            doc.setFont('helvetica', 'italic');
+            doc.setFontSize(7);
+            doc.setTextColor(textMuted[0], textMuted[1], textMuted[2]);
+            doc.text('No photo captured', x + colW / 2, currentY + 26, { align: 'center' });
+          }
+
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6.8);
+          doc.setTextColor(textMuted[0], textMuted[1], textMuted[2]);
+          const noteLines = doc.splitTextToSize(comment, colW - 5).slice(0, 2);
+          doc.text(noteLines, x + 2.5, currentY + boxImgH + 6);
+        };
+
+        drawSide(
+          margin,
+          'MOVE-IN',
+          row.moveInCondition,
+          row.moveInComment,
+          resolvedMoveIn[idx],
+          row.moveInTakenAt,
+          [2, 132, 199]
+        );
+        drawSide(
+          margin + colW + 6,
+          'MOVE-OUT',
+          row.moveOutCondition,
+          row.moveOutComment,
+          resolvedMoveOut[idx],
+          row.moveOutTakenAt,
+          [217, 119, 6]
+        );
+
+        currentY += rowCardH - 4;
+      });
+    }
+  }
+
+  // ==========================================
   // PHOTO APPENDIX PAGES
   // ==========================================
-  // Collect all photos with area names
+  // Collect all room-level AND item-level photos with area names
   const allPhotosWithArea: Array<{ areaName: string; photo: typeof report.areas[0]['photos'][0] }> = [];
   report.areas.forEach(area => {
+    if (area.items && area.items.length > 0) {
+      area.items.forEach(item => {
+        if (item.photo && item.photo.dataUrl) {
+          allPhotosWithArea.push({
+            areaName: `${area.name} • ${item.name}`,
+            photo: {
+              ...item.photo,
+              caption: item.photo.caption || item.comment || `${item.name} (${item.condition})`
+            }
+          });
+        }
+      });
+    }
     if (area.photos && area.photos.length > 0) {
       area.photos.forEach(photo => {
         allPhotosWithArea.push({ areaName: area.name, photo });
@@ -525,10 +727,18 @@ export async function generateA4PDF(report: InspectionReport): Promise<Blob> {
   doc.text(doc.splitTextToSize(declText, contentWidth), margin, currentY);
   currentY += 10;
 
-  const sigBoxWidth = (contentWidth - 8) / 2;
-  const sigBoxHeight = 44;
+  // Pre-load dual-party signatures (supports both Cloudflare R2 URLs and PNG data URLs)
+  const landlordSigSrc = report.landlordSignatureUrl || report.signatures?.inspector?.signatureData || '';
+  const tenantSigSrc = report.tenantSignatureUrl || report.signatures?.tenant?.signatureData || '';
+  const [resolvedLandlordSig, resolvedTenantSig] = await Promise.all([
+    landlordSigSrc ? loadPhotoForPdf(landlordSigSrc) : Promise.resolve(null),
+    tenantSigSrc ? loadPhotoForPdf(tenantSigSrc) : Promise.resolve(null)
+  ]);
 
-  // Inspector Signature Box
+  const sigBoxWidth = (contentWidth - 8) / 2;
+  const sigBoxHeight = 46;
+
+  // Landlord / Agent Signature Box
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(borderColor[0], borderColor[1], borderColor[2]);
   doc.roundedRect(margin, currentY, sigBoxWidth, sigBoxHeight, 2, 2, 'FD');
@@ -536,26 +746,26 @@ export async function generateA4PDF(report: InspectionReport): Promise<Blob> {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-  doc.text('Inspector Signature & Sign-off', margin + 4, currentY + 6);
+  doc.text('Landlord / Agent Sign-Off', margin + 4, currentY + 6);
 
-  if (report.signatures?.inspector?.signatureData) {
+  if (resolvedLandlordSig) {
     try {
-      doc.addImage(report.signatures.inspector.signatureData, 'PNG', margin + 6, currentY + 8, sigBoxWidth - 12, 22);
-    } catch (e) {
+      doc.addImage(resolvedLandlordSig, 'JPEG', margin + 6, currentY + 8, sigBoxWidth - 12, 22);
+    } catch {
       doc.text('(Digitally signed on file)', margin + 6, currentY + 20);
     }
   } else {
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(8);
     doc.setTextColor(textMuted[0], textMuted[1], textMuted[2]);
-    doc.text('(Signature on file)', margin + 6, currentY + 22);
+    doc.text('(Signature pending)', margin + 6, currentY + 22);
   }
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-  doc.text(`Name: ${report.signatures?.inspector?.name || report.inspectorName || 'Alex Mercer'}`, margin + 4, currentY + 36);
-  doc.text(`Date: ${report.signatures?.inspector?.date || report.inspectionDate}`, margin + 4, currentY + 40);
+  doc.text(`Name: ${report.signatures?.inspector?.name || report.inspectorName || 'Landlord / Agent'}`, margin + 4, currentY + 36);
+  doc.text(`Date: ${report.signatures?.inspector?.date || report.inspectionDate}`, margin + 4, currentY + 41);
 
   // Tenant / Client Signature Box
   doc.setFillColor(248, 250, 252);
@@ -564,26 +774,42 @@ export async function generateA4PDF(report: InspectionReport): Promise<Blob> {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-  doc.text('Tenant / Client Acknowledgement', margin + sigBoxWidth + 12, currentY + 6);
+  doc.text('Tenant Acknowledgement', margin + sigBoxWidth + 12, currentY + 6);
 
-  if (report.signatures?.tenant?.signatureData) {
+  if (resolvedTenantSig) {
     try {
-      doc.addImage(report.signatures.tenant.signatureData, 'PNG', margin + sigBoxWidth + 14, currentY + 8, sigBoxWidth - 12, 22);
-    } catch (e) {
+      doc.addImage(resolvedTenantSig, 'JPEG', margin + sigBoxWidth + 14, currentY + 8, sigBoxWidth - 12, 22);
+    } catch {
       doc.text('(Digitally signed on file)', margin + sigBoxWidth + 14, currentY + 20);
     }
   } else {
     doc.setFont('helvetica', 'italic');
     doc.setFontSize(8);
     doc.setTextColor(textMuted[0], textMuted[1], textMuted[2]);
-    doc.text('(Client acknowledgement pending)', margin + sigBoxWidth + 14, currentY + 22);
+    doc.text('(Tenant acknowledgement pending)', margin + sigBoxWidth + 14, currentY + 22);
   }
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-  doc.text(`Name: ${report.signatures?.tenant?.name || report.tenantName || 'Sarah & Liam Jenkins'}`, margin + sigBoxWidth + 12, currentY + 36);
-  doc.text(`Date: ${report.signatures?.tenant?.date || report.inspectionDate}`, margin + sigBoxWidth + 12, currentY + 40);
+  doc.text(`Name: ${report.signatures?.tenant?.name || report.tenantName || 'Tenant'}`, margin + sigBoxWidth + 12, currentY + 36);
+  doc.text(`Date: ${report.signatures?.tenant?.date || report.inspectionDate}`, margin + sigBoxWidth + 12, currentY + 41);
+
+  if (report.isLocked && lockedAtUtc) {
+    currentY += sigBoxHeight + 6;
+    doc.setFillColor(236, 253, 245);
+    doc.setDrawColor(16, 185, 129);
+    doc.roundedRect(margin, currentY, contentWidth, 10, 1.5, 1.5, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(6, 95, 70);
+    doc.text(
+      `CONDITION LOCKER SEALED • Dual-Party Signed & Read-Only Locked at ${lockedAtUtc}`,
+      margin + contentWidth / 2,
+      currentY + 6.2,
+      { align: 'center' }
+    );
+  }
 
   // ==========================================
   // FOOTER: PAGE NUMBERS ON ALL PAGES
@@ -608,15 +834,64 @@ export async function generateA4PDF(report: InspectionReport): Promise<Blob> {
 /**
  * Convenience helper to trigger a direct browser file download for the generated A4 PDF
  */
-export async function downloadA4PDF(report: InspectionReport): Promise<void> {
-  const blob = await generateA4PDF(report);
+export async function downloadA4PDF(
+  report: InspectionReport,
+  linkedMoveInReport?: InspectionReport | null
+): Promise<void> {
+  const blob = await generateA4PDF(report, linkedMoveInReport);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   const cleanAddress = (report.propertyAddress || 'Inspection_Report').replace(/[^a-zA-Z0-9]/g, '_');
+  const fileName = `${cleanAddress}_${report.inspectionType}_${report.inspectionDate}.pdf`;
   a.href = url;
-  a.download = `${cleanAddress}_${report.inspectionDate}.pdf`;
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * 1-tap Share / Download: uses Web Share API with the PDF file on supported mobile/desktop browsers,
+ * and falls back seamlessly to a direct browser download.
+ */
+export async function shareOrDownloadA4PDF(
+  report: InspectionReport,
+  linkedMoveInReport?: InspectionReport | null
+): Promise<'shared' | 'downloaded'> {
+  const blob = await generateA4PDF(report, linkedMoveInReport);
+  const cleanAddress = (report.propertyAddress || 'Inspection_Report').replace(/[^a-zA-Z0-9]/g, '_');
+  const fileName = `${cleanAddress}_${report.inspectionType}_${report.inspectionDate}.pdf`;
+  const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
+
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof navigator.canShare === 'function' &&
+    navigator.canShare({ files: [pdfFile] })
+  ) {
+    try {
+      await navigator.share({
+        title: `${report.propertyAddress || 'Property'} Inspection Report`,
+        text: `Timestamped ${report.inspectionType.toUpperCase()} Property Condition Report (${report.inspectionDate})`,
+        files: [pdfFile]
+      });
+      return 'shared';
+    } catch (err) {
+      // If user canceled native share sheet, don't force download
+      if (err instanceof Error && err.name === 'AbortError') {
+        return 'shared';
+      }
+    }
+  }
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return 'downloaded';
 }

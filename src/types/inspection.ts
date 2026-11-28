@@ -1,17 +1,46 @@
 export type InspectionType = 'move-in' | 'move-out' | 'routine' | 'pre-purchase';
 
+export type ReportType = 'routine' | 'move_in' | 'move_out' | 'pre_purchase';
+
 export type ConditionRating = 'clean' | 'fair' | 'damaged' | 'na';
+
+export function toReportType(type: InspectionType): ReportType {
+  switch (type) {
+    case 'move-in':
+      return 'move_in';
+    case 'move-out':
+      return 'move_out';
+    case 'pre-purchase':
+      return 'pre_purchase';
+    default:
+      return 'routine';
+  }
+}
+
+export function fromReportType(type?: ReportType | null): InspectionType {
+  switch (type) {
+    case 'move_in':
+      return 'move-in';
+    case 'move_out':
+      return 'move-out';
+    case 'pre_purchase':
+      return 'pre-purchase';
+    default:
+      return 'routine';
+  }
+}
 
 export interface InspectionPhoto {
   id: string;
   dataUrl: string; // Public Cloudflare R2 image URL (never base64 for new uploads)
   r2Key?: string; // Optional Cloudflare R2 object key
+  itemId?: string; // Optional RoomItem id for item-level comparison (Walls, Flooring, etc.)
   caption: string;
   originalSize: number; // in bytes
   compressedSize: number; // in bytes
   width: number;
   height: number;
-  takenAt: string; // ISO date
+  takenAt: string; // ISO UTC date
 }
 
 export interface RoomItem {
@@ -19,6 +48,7 @@ export interface RoomItem {
   name: string;
   condition: ConditionRating;
   comment: string;
+  photo?: InspectionPhoto; // Dedicated item-level photo for Move-In / Move-Out comparison
 }
 
 export interface InspectionArea {
@@ -33,12 +63,12 @@ export interface InspectionArea {
 export interface InspectionSignatures {
   inspector?: {
     name: string;
-    signatureData: string; // Base64 PNG
+    signatureData: string; // R2 URL or PNG data URL
     date: string;
   };
   tenant?: {
     name: string;
-    signatureData: string; // Base64 PNG
+    signatureData: string; // R2 URL or PNG data URL
     date: string;
   };
 }
@@ -55,6 +85,12 @@ export interface InspectionReport {
   propertyAddress: string;
   inspectionDate: string;
   inspectionType: InspectionType;
+  reportType?: ReportType; // DB enum mirror: 'routine' | 'move_in' | 'move_out' | 'pre_purchase'
+  linkedMoveInId?: string | null; // Nullable FK to original Move-In inspection
+  landlordSignatureUrl?: string | null;
+  tenantSignatureUrl?: string | null;
+  signedAt?: string | null; // UTC ISO timestamp when both parties signed & locked
+  isLocked?: boolean; // Read-only condition locker state
   inspectorName: string;
   inspectorCompany: string;
   inspectorEmail: string;

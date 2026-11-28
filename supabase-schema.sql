@@ -9,6 +9,12 @@ create table if not exists public.inspections (
   user_id uuid references auth.users(id) on delete set null,
   user_email text,
   property_address text not null default 'Untitled Property',
+  report_type text not null default 'routine' check (report_type in ('routine', 'move_in', 'move_out', 'pre_purchase')),
+  linked_move_in_id text references public.inspections(id) on delete set null,
+  landlord_signature_url text,
+  tenant_signature_url text,
+  signed_at timestamp with time zone,
+  is_locked boolean not null default false,
   report_json jsonb not null,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null,
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null
@@ -17,6 +23,9 @@ create table if not exists public.inspections (
 -- 2. Add performance indexes for rapid querying
 create index if not exists idx_inspections_user_id on public.inspections(user_id);
 create index if not exists idx_inspections_updated_at on public.inspections(updated_at desc);
+create index if not exists idx_inspections_report_type on public.inspections(report_type);
+create index if not exists idx_inspections_linked_move_in_id on public.inspections(linked_move_in_id);
+create index if not exists idx_inspections_is_locked on public.inspections(is_locked);
 
 -- 3. Enable Row Level Security (RLS)
 alter table public.inspections enable row level security;

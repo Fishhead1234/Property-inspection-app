@@ -1,18 +1,22 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { RotateCcw, Check, PenTool } from 'lucide-react';
+import { RotateCcw, Check, PenTool, Lock } from 'lucide-react';
 
 interface Props {
   initialSignature?: string;
   signerName: string;
   onSave: (signatureData: string) => void;
   title: string;
+  disabled?: boolean;
+  signedTimestamp?: string | null;
 }
 
 export const SignaturePad: React.FC<Props> = ({
   initialSignature,
   signerName,
   onSave,
-  title
+  title,
+  disabled = false,
+  signedTimestamp
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isDrawing, setIsDrawing] = useState(false);
@@ -20,6 +24,7 @@ export const SignaturePad: React.FC<Props> = ({
   const [savedSuccess, setSavedSuccess] = useState(false);
 
   useEffect(() => {
+    setHasDrawn(Boolean(initialSignature));
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -40,6 +45,7 @@ export const SignaturePad: React.FC<Props> = ({
     // If initial signature exists, render it
     if (initialSignature) {
       const img = new Image();
+      img.crossOrigin = 'anonymous';
       img.onload = () => {
         ctx.drawImage(img, 0, 0, rect.width, rect.height);
       };
@@ -67,6 +73,7 @@ export const SignaturePad: React.FC<Props> = ({
   };
 
   const startDrawing = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
+    if (disabled) return;
     e.preventDefault();
     setIsDrawing(true);
     setHasDrawn(true);
@@ -83,7 +90,7 @@ export const SignaturePad: React.FC<Props> = ({
   };
 
   const draw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
-    if (!isDrawing) return;
+    if (disabled || !isDrawing) return;
     e.preventDefault();
 
     const canvas = canvasRef.current;
@@ -97,7 +104,7 @@ export const SignaturePad: React.FC<Props> = ({
   };
 
   const stopDrawing = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
-    if (!isDrawing) return;
+    if (disabled || !isDrawing) return;
     e.preventDefault();
     setIsDrawing(false);
 
@@ -110,6 +117,7 @@ export const SignaturePad: React.FC<Props> = ({
   };
 
   const clearCanvas = () => {
+    if (disabled) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -120,10 +128,14 @@ export const SignaturePad: React.FC<Props> = ({
   };
 
   return (
-    <div className="signature-card">
+    <div className={`signature-card ${disabled ? 'signature-card-locked' : ''}`}>
       <div className="signature-header">
         <div className="flex-center gap-sm">
-          <PenTool size={16} className="text-accent" />
+          {disabled ? (
+            <Lock size={15} className="text-emerald-400" />
+          ) : (
+            <PenTool size={16} className="text-accent" />
+          )}
           <span className="signature-title">{title}</span>
         </div>
         <span className="signature-signer">{signerName}</span>
@@ -140,25 +152,35 @@ export const SignaturePad: React.FC<Props> = ({
           onTouchMove={draw}
           onTouchEnd={stopDrawing}
           className="signature-canvas"
+          style={{ pointerEvents: disabled ? 'none' : 'auto' }}
         />
         {!hasDrawn && (
           <div className="canvas-placeholder">
-            <span>Sign with finger or stylus here</span>
+            <span>{disabled ? 'Locked (no signature)' : 'Sign with finger or stylus here'}</span>
           </div>
         )}
       </div>
 
       <div className="signature-actions">
-        <button
-          type="button"
-          onClick={clearCanvas}
-          className="btn-secondary btn-sm flex-center gap-xs"
-        >
-          <RotateCcw size={13} />
-          <span>Clear</span>
-        </button>
+        {!disabled ? (
+          <button
+            type="button"
+            onClick={clearCanvas}
+            className="btn-secondary btn-sm flex-center gap-xs"
+          >
+            <RotateCcw size={13} />
+            <span>Clear</span>
+          </button>
+        ) : (
+          <span className="text-xs text-emerald-400 font-semibold flex-center gap-xs">
+            <Lock size={12} />
+            <span>
+              Locked{signedTimestamp ? ` • ${new Date(signedTimestamp).toUTCString()}` : ''}
+            </span>
+          </span>
+        )}
 
-        {savedSuccess && (
+        {!disabled && savedSuccess && (
           <span className="text-success text-xs font-semibold flex-center gap-xs">
             <Check size={14} /> Saved
           </span>

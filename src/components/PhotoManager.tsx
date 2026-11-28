@@ -18,10 +18,17 @@ interface Props {
   photos: InspectionPhoto[];
   areaName: string;
   reportId?: string;
+  readOnly?: boolean;
   onChange: (photos: InspectionPhoto[]) => void;
 }
 
-export const PhotoManager: React.FC<Props> = ({ photos, areaName, reportId, onChange }) => {
+export const PhotoManager: React.FC<Props> = ({
+  photos,
+  areaName,
+  reportId,
+  readOnly = false,
+  onChange
+}) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -186,54 +193,57 @@ export const PhotoManager: React.FC<Props> = ({ photos, areaName, reportId, onCh
         id={`folder-${areaName}`}
       />
 
-      {/* Action Buttons: Take Photo, Select Photos, Load from Folder */}
-      <div className="photo-actions-grid">
-        <button
-          type="button"
-          onClick={() => setShowMultiShot(true)}
-          disabled={isCompressing}
-          className="btn-primary photo-action-btn"
-          title="Open live multi-shot camera to take continuous photos in this room"
-        >
-          <Camera size={16} className="stroke-[2.5]" />
-          <span>Multi-Shot Camera</span>
-        </button>
+      {/* Action Buttons & Drag/Drop (Hidden when report is locked/read-only) */}
+      {!readOnly && (
+        <>
+          <div className="photo-actions-grid">
+            <button
+              type="button"
+              onClick={() => setShowMultiShot(true)}
+              disabled={isCompressing}
+              className="btn-primary photo-action-btn"
+              title="Open live multi-shot camera to take continuous photos in this room"
+            >
+              <Camera size={16} className="stroke-[2.5]" />
+              <span>Multi-Shot Camera</span>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={isCompressing}
-          className="btn-secondary photo-action-btn"
-          title="Choose one or multiple photos from gallery or files"
-        >
-          <ImageIcon size={16} />
-          <span>Select Photos</span>
-        </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isCompressing}
+              className="btn-secondary photo-action-btn"
+              title="Choose one or multiple photos from gallery or files"
+            >
+              <ImageIcon size={16} />
+              <span>Select Photos</span>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => folderInputRef.current?.click()}
-          disabled={isCompressing}
-          className="btn-secondary photo-action-btn"
-          title="Upload all photos directly from an entire folder"
-        >
-          <FolderOpen size={16} />
-          <span>Load Folder</span>
-        </button>
-      </div>
+            <button
+              type="button"
+              onClick={() => folderInputRef.current?.click()}
+              disabled={isCompressing}
+              className="btn-secondary photo-action-btn"
+              title="Upload all photos directly from an entire folder"
+            >
+              <FolderOpen size={16} />
+              <span>Load Folder</span>
+            </button>
+          </div>
 
-      {/* Drag & Drop Zone */}
-      <div
-        className={`photo-drop-zone ${isDragging ? 'dragging' : ''}`}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-      >
-        <UploadCloud size={20} className="text-muted mb-2xs" />
-        <p className="drop-zone-text">
-          Drag &amp; drop photos or whole folders here, or use the buttons above
-        </p>
-      </div>
+          <div
+            className={`photo-drop-zone ${isDragging ? 'dragging' : ''}`}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+          >
+            <UploadCloud size={20} className="text-muted mb-2xs" />
+            <p className="drop-zone-text">
+              Drag &amp; drop photos or whole folders here, or use the buttons above
+            </p>
+          </div>
+        </>
+      )}
 
       {/* Compression Progress Bar */}
       {isCompressing && compressProgress && (
@@ -293,14 +303,16 @@ export const PhotoManager: React.FC<Props> = ({ photos, areaName, reportId, onCh
                     >
                       <Maximize2 size={13} />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(photo.id)}
-                      title="Delete photo"
-                      className="btn-icon-blur text-danger"
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(photo.id)}
+                        title="Delete photo"
+                        className="btn-icon-blur text-danger"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
                   </div>
 
                   {/* Savings Pill */}
@@ -315,7 +327,8 @@ export const PhotoManager: React.FC<Props> = ({ photos, areaName, reportId, onCh
                     type="text"
                     value={photo.caption}
                     onChange={(e) => handleUpdateCaption(photo.id, e.target.value)}
-                    placeholder="Photo caption (e.g. 'Scuff near skirt', 'Clean')"
+                    disabled={readOnly}
+                    placeholder={readOnly ? 'No caption' : "Photo caption (e.g. 'Scuff near skirt', 'Clean')"}
                     className="photo-caption-input"
                   />
                   <div className="photo-meta-row">

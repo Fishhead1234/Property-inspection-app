@@ -102,3 +102,56 @@ export async function compressAndUploadMultiplePhotos(
 
   return results;
 }
+
+/**
+ * Uploads a PNG signature data URL to Cloudflare R2 via /api/upload-url.
+ * Falls back to returning the original data URL if R2 is not configured locally.
+ */
+export async function uploadSignatureToR2(
+  signatureDataUrl: string,
+  reportId: string,
+  role: 'landlord' | 'tenant'
+): Promise<string> {
+  if (!signatureDataUrl || signatureDataUrl.startsWith('http://') || signatureDataUrl.startsWith('https://')) {
+    return signatureDataUrl;
+  }
+
+  try {
+    const blobRes = await fetch(signatureDataUrl);
+    const blob = await blobRes.blob();
+
+    const presignRes = await fetch('/api/upload-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contentType: 'image/png',
+        fileName: `${role}-signature.png`,
+        reportId
+      })
+    });
+
+    if (!presignRes.ok) {
+      return signatureDataUrl;
+    }
+
+    const { uploadUrl, publicUrl } = (await presignRes.json()) as PresignedUploadResponse;
+    if (!uploadUrl || !publicUrl) {
+      return signatureDataUrl;
+    }
+
+    const uploadRes = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'image/png' },
+      body: blob
+    });
+
+    if (!uploadRes.ok) {
+      return signatureDataUrl;
+    }
+
+    return publicUrl;
+  } catch {
+    return signatureDataUrl;
+  }
+}
+

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import type { InspectionReport } from '../types/inspection';
-import { generateA4PDF, downloadA4PDF } from '../services/pdfGenerator';
+import { generateA4PDF, shareOrDownloadA4PDF } from '../services/pdfGenerator';
 import { formatBytes } from '../utils/imageCompressor';
 import {
   Download,
@@ -10,15 +10,18 @@ import {
   CheckCircle2,
   Sparkles,
   ExternalLink,
-  Eye
+  Eye,
+  Share2,
+  Lock
 } from 'lucide-react';
 
 interface Props {
   report: InspectionReport;
+  linkedMoveInReport?: InspectionReport | null;
   onClose: () => void;
 }
 
-export const PDFPreviewModal: React.FC<Props> = ({ report, onClose }) => {
+export const PDFPreviewModal: React.FC<Props> = ({ report, linkedMoveInReport, onClose }) => {
   const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
@@ -27,7 +30,7 @@ export const PDFPreviewModal: React.FC<Props> = ({ report, onClose }) => {
   useEffect(() => {
     let activeUrl: string | null = null;
 
-    generateA4PDF(report)
+    generateA4PDF(report, linkedMoveInReport)
       .then((blob) => {
         setPdfBlob(blob);
         activeUrl = URL.createObjectURL(blob);
@@ -42,16 +45,16 @@ export const PDFPreviewModal: React.FC<Props> = ({ report, onClose }) => {
         URL.revokeObjectURL(activeUrl);
       }
     };
-  }, [report]);
+  }, [report, linkedMoveInReport]);
 
   const handleDownload = async () => {
     try {
-      await downloadA4PDF(report);
+      await shareOrDownloadA4PDF(report, linkedMoveInReport);
       setDownloadSuccess(true);
       setTimeout(() => setDownloadSuccess(false), 2500);
     } catch (err) {
-      console.error('Download PDF error:', err);
-      alert('Could not download PDF. Please try again.');
+      console.error('Share/Download PDF error:', err);
+      alert('Could not share or download PDF. Please try again.');
     }
   };
 
@@ -164,17 +167,18 @@ export const PDFPreviewModal: React.FC<Props> = ({ report, onClose }) => {
               type="button"
               onClick={handleDownload}
               className="btn-primary btn-sm flex-center gap-xs"
-              title="Download compiled A4 PDF file"
+              title="1-Tap Share or Download timestamped A4 PDF"
             >
               {downloadSuccess ? (
                 <>
                   <CheckCircle2 size={14} className="text-emerald-300" />
-                  <span>Downloaded!</span>
+                  <span>Ready!</span>
                 </>
               ) : (
                 <>
-                  <Download size={14} />
-                  <span>Download A4 PDF</span>
+                  <Share2 size={14} />
+                  <Download size={13} />
+                  <span>Share / Download PDF</span>
                 </>
               )}
             </button>
@@ -211,7 +215,15 @@ export const PDFPreviewModal: React.FC<Props> = ({ report, onClose }) => {
                       {report.inspectorCompany || 'InspectNow Official'}
                     </p>
                   </div>
-                  <span className="a4-certified-badge">CERTIFIED A4</span>
+                  <span className="a4-certified-badge">
+                    {report.isLocked ? (
+                      <span className="flex-center gap-2xs">
+                        <Lock size={11} /> LOCKED UTC
+                      </span>
+                    ) : (
+                      'CERTIFIED A4'
+                    )}
+                  </span>
                 </div>
 
                 {/* Details Section */}
