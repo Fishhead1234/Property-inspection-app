@@ -381,3 +381,60 @@ export function exportLeadsToCsv(leads: OpenHouseLead[], propertyAddress: string
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/**
+ * Manually sends the Property Pack email to a specific open house lead via /api/send-pack (Resend).
+ */
+export async function sendPropertyPackToLead(
+  report: InspectionReport,
+  lead: OpenHouseLead
+): Promise<{ sent: boolean; message: string }> {
+  const files = report.propertyPackFiles || [];
+  const primaryUrl = report.propertyPackUrl || files[0]?.url || '';
+
+  if (!primaryUrl && files.length === 0) {
+    return {
+      sent: false,
+      message: 'Please paste a Property Pack link or upload property files above before sending.'
+    };
+  }
+
+  const res = await fetch('/api/send-pack', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      visitorName: lead.full_name,
+      visitorEmail: lead.email,
+      propertyAddress: report.propertyAddress || 'Open House Property',
+      propertyPackUrl: primaryUrl,
+      propertyPackFiles: files.map((f) => ({ name: f.name, url: f.url })),
+      agentName: report.inspectorName || 'Property Agent',
+      agentCompany: report.inspectorCompany || 'InspectNow',
+      agentEmail: report.inspectorEmail || '',
+      agentPhone: report.inspectorPhone || ''
+    })
+  });
+
+  const data = (await res.json().catch(() => ({}))) as {
+    sent?: boolean;
+    skipped?: boolean;
+    message?: string;
+    error?: string;
+  };
+
+  if (!res.ok) {
+    return {
+      sent: false,
+      message: data.error || `Failed to send email (HTTP ${res.status}).`
+    };
+  }
+
+  if (data.sent) {
+    return { sent: true, message: `Property Pack sent to ${lead.email}` };
+  }
+
+  return {
+    sent: false,
+    message: data.message || data.error || 'Resend API key is not configured on Vercel yet.'
+  };
+}
+

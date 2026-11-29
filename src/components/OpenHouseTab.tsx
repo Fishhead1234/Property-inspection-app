@@ -5,6 +5,7 @@ import {
   fetchLeadsForProperty,
   exportLeadsToCsv,
   uploadPropertyPackFileToR2,
+  sendPropertyPackToLead,
   reportToPublicPreview,
   INTEREST_LEVELS,
   type OpenHouseLead,
@@ -30,7 +31,8 @@ import {
   Link2,
   FileText,
   Trash2,
-  Save
+  Save,
+  Send
 } from 'lucide-react';
 
 interface Props {
@@ -54,6 +56,8 @@ export const OpenHouseTab: React.FC<Props> = ({
   const [isLoadingLeads, setIsLoadingLeads] = useState(false);
   const [leadsNotice, setLeadsNotice] = useState<string | null>(null);
   const [filterLevel, setFilterLevel] = useState<'All' | InterestLevel>('All');
+  const [sendingPackLeadId, setSendingPackLeadId] = useState<string | null>(null);
+  const [sentPackLeadIds, setSentPackLeadIds] = useState<Record<string, boolean>>({});
   const packFileInputRef = useRef<HTMLInputElement>(null);
 
   const visitorUrl =
@@ -182,6 +186,36 @@ export const OpenHouseTab: React.FC<Props> = ({
     onUpdatePropertyPackFiles(remaining);
     if (target && report.propertyPackUrl === target.url) {
       onUpdatePropertyPackUrl(remaining[0]?.url || '');
+    }
+  };
+
+  const handleSendEmailToLead = (lead: OpenHouseLead) => {
+    const addr = report.propertyAddress || 'our Open House property';
+    const subject = encodeURIComponent(`Following up on ${addr}`);
+    const body = encodeURIComponent(
+      `Hi ${lead.full_name},\n\nThank you for visiting ${addr} today! Please let me know if you have any questions or would like to arrange a private viewing.\n\nBest regards,\n${report.inspectorName || 'Property Agent'}\n${report.inspectorCompany || ''}`
+    );
+    window.location.href = `mailto:${encodeURIComponent(lead.email)}?subject=${subject}&body=${body}`;
+  };
+
+  const handleSendPackToLead = async (lead: OpenHouseLead) => {
+    if (sendingPackLeadId) return;
+    setSendingPackLeadId(lead.id);
+    try {
+      const result = await sendPropertyPackToLead(report, lead);
+      if (result.sent) {
+        setSentPackLeadIds((prev) => ({ ...prev, [lead.id]: true }));
+        setTimeout(() => {
+          setSentPackLeadIds((prev) => ({ ...prev, [lead.id]: false }));
+        }, 4000);
+      } else {
+        alert(result.message);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Please try again.';
+      alert(`Could not send Property Pack: ${msg}`);
+    } finally {
+      setSendingPackLeadId(null);
     }
   };
 
@@ -497,6 +531,43 @@ export const OpenHouseTab: React.FC<Props> = ({
                 {lead.notes && (
                   <p className="lead-notes-text">&ldquo;{lead.notes}&rdquo;</p>
                 )}
+
+                <div className="lead-actions-row">
+                  <button
+                    type="button"
+                    onClick={() => handleSendEmailToLead(lead)}
+                    className="btn-secondary btn-sm flex-center gap-xs"
+                    title={`Compose email to ${lead.email}`}
+                  >
+                    <Mail size={13} />
+                    <span>Send Email</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={sendingPackLeadId === lead.id}
+                    onClick={() => handleSendPackToLead(lead)}
+                    className="btn-primary btn-sm flex-center gap-xs"
+                    title={`Email Property Pack to ${lead.email}`}
+                  >
+                    {sendingPackLeadId === lead.id ? (
+                      <>
+                        <Loader2 size={13} className="animate-spin" />
+                        <span>Sending Pack...</span>
+                      </>
+                    ) : sentPackLeadIds[lead.id] ? (
+                      <>
+                        <Check size={13} className="text-emerald-300" />
+                        <span>Pack Sent!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send size={13} />
+                        <span>Send Property Pack</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
             ))}
           </div>

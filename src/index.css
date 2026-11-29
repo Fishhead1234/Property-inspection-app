@@ -3926,3 +3926,12 @@ textarea:focus {
   color: #38bdf8;
   border: 1px solid rgba(56, 189, 248, 0.4);
 }
+
+.lead-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.65rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
