@@ -1,10 +1,16 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
+interface PackFileLink {
+  name: string;
+  url: string;
+}
+
 interface SendPackBody {
   visitorName?: string;
   visitorEmail?: string;
   propertyAddress?: string;
   propertyPackUrl?: string;
+  propertyPackFiles?: PackFileLink[];
   agentName?: string;
   agentCompany?: string;
   agentEmail?: string;
@@ -38,16 +44,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const visitorName = (body.visitorName || 'Valued Visitor').trim();
   const propertyAddress = (body.propertyAddress || 'Open House Property').trim();
   const propertyPackUrl = (body.propertyPackUrl || '').trim();
+  const propertyPackFiles = Array.isArray(body.propertyPackFiles)
+    ? body.propertyPackFiles.filter((f) => f && f.url)
+    : [];
 
   if (!visitorEmail || !visitorEmail.includes('@')) {
     return res.status(400).json({ error: 'A valid visitorEmail is required.' });
   }
 
-  if (!propertyPackUrl) {
+  const primaryUrl = propertyPackUrl || propertyPackFiles[0]?.url || '';
+  if (!primaryUrl) {
     return res.status(200).json({
       sent: false,
       skipped: true,
-      message: 'No propertyPackUrl configured for this property; email skipped.'
+      message: 'No propertyPackUrl or files configured for this property; email skipped.'
     });
   }
 
@@ -65,10 +75,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const safeName = escapeHtml(visitorName);
   const safeAddress = escapeHtml(propertyAddress);
-  const safePackUrl = escapeHtml(propertyPackUrl);
+  const safePackUrl = escapeHtml(primaryUrl);
   const safeAgent = escapeHtml(body.agentName || 'Property Agent');
   const safeCompany = escapeHtml(body.agentCompany || 'InspectNow');
   const safePhone = escapeHtml(body.agentPhone || '');
+
+  const filesListHtml =
+    propertyPackFiles.length > 0
+      ? `
+        <div style="margin: 20px 0; padding: 14px 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;">
+          <p style="margin: 0 0 10px; font-size: 13px; font-weight: 700; color: #0f172a;">Included Property Documents:</p>
+          <ul style="margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.8;">
+            ${propertyPackFiles
+              .map(
+                (f) =>
+                  `<li><a href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer" style="color: #0284c7; font-weight: 600;">${escapeHtml(f.name || 'Property Document')}</a></li>`
+              )
+              .join('')}
+          </ul>
+        </div>
+      `
+      : '';
 
   const html = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #0f172a;">
@@ -81,12 +108,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         <p style="font-size: 14px; line-height: 1.6; color: #334155;">
           Thank you for visiting the open house at <strong>${safeAddress}</strong>! As promised, here is your instant access link to the Property Pack (floor plans, disclosures, and property details):
         </p>
-        <div style="text-align: center; margin: 28px 0;">
+        <div style="text-align: center; margin: 24px 0;">
           <a href="${safePackUrl}" target="_blank" rel="noopener noreferrer"
              style="display: inline-block; background: #0284c7; color: #ffffff; text-decoration: none; font-weight: 700; padding: 14px 28px; border-radius: 10px; font-size: 15px;">
             View / Download Property Pack
           </a>
         </div>
+        ${filesListHtml}
         <p style="font-size: 12px; color: #64748b; word-break: break-all;">
           Direct link: <a href="${safePackUrl}" style="color: #0284c7;">${safePackUrl}</a>
         </p>

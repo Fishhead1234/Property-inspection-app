@@ -43,10 +43,12 @@ import {
   UploadCloud,
   Cloud,
   Lock,
+  Unlock,
   Link2,
   Share2,
   Columns2,
-  QrCode
+  QrCode,
+  Save
 } from 'lucide-react';
 
 function getOpenHousePropertyIdFromPath(): string | null {
@@ -181,6 +183,21 @@ const InspectNowWorkspace: React.FC = () => {
     setCurrentView('editor');
   };
 
+  const handleStartNewOpenHome = async () => {
+    const fresh = createDefaultNewReport();
+    fresh.title = 'Open Home Visitor Sign-In';
+    fresh.inspectionType = 'open-home';
+    fresh.reportType = 'open_home';
+    await saveReport(fresh);
+    if (isSupabaseConfigured()) {
+      syncReportToCloud(fresh, currentUser).catch(() => {});
+    }
+    setReport(fresh);
+    await loadReports();
+    setActiveTab('details');
+    setCurrentView('editor');
+  };
+
   const handleOpenReport = (selected: InspectionReport) => {
     setReport(selected);
     setActiveTab('details');
@@ -225,11 +242,43 @@ const InspectNowWorkspace: React.FC = () => {
       id: 'rep_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
       propertyAddress: original.propertyAddress ? `${original.propertyAddress} (Copy)` : 'Copy of Property',
       inspectionDate: dateStr,
+      isLocked: false,
+      signedAt: null,
+      landlordSignatureUrl: null,
+      tenantSignatureUrl: null,
+      signatures: {
+        inspector: {
+          name: original.inspectorName || 'Inspector',
+          signatureData: '',
+          date: dateStr
+        }
+      },
       createdAt: now.toISOString(),
       updatedAt: now.toISOString()
     };
     await saveReport(duplicated);
+    if (isSupabaseConfigured()) {
+      syncReportToCloud(duplicated, currentUser).catch(() => {});
+    }
     await loadReports();
+    setReport(duplicated);
+    setActiveTab('details');
+    setCurrentView('editor');
+  };
+
+  const handleUnlockReport = () => {
+    setReport((prev) => ({
+      ...prev,
+      isLocked: false
+    }));
+  };
+
+  const handleLockReport = () => {
+    setReport((prev) => ({
+      ...prev,
+      isLocked: true,
+      signedAt: new Date().toISOString()
+    }));
   };
 
   const handlePreviewReport = (target: InspectionReport) => {
@@ -385,6 +434,9 @@ const InspectNowWorkspace: React.FC = () => {
   const handleBackToDashboard = async () => {
     if (report && report.id) {
       await saveReport(report);
+      if (isSupabaseConfigured()) {
+        await syncReportToCloud(report, currentUser).catch(() => {});
+      }
     }
     await loadReports();
     setCurrentView('dashboard');
@@ -659,6 +711,16 @@ const InspectNowWorkspace: React.FC = () => {
 
                 <button
                   type="button"
+                  onClick={handleBackToDashboard}
+                  className="btn-secondary btn-sm flex-center gap-xs hidden sm:inline-flex"
+                  title="Save and close this inspection"
+                >
+                  <Save size={14} />
+                  <span>Save &amp; Close</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => handleDownloadReport(report)}
                   disabled={isExporting}
                   className="btn-primary btn-sm flex-center gap-xs hidden md:inline-flex"
@@ -688,6 +750,7 @@ const InspectNowWorkspace: React.FC = () => {
             onSyncCloud={handleSyncCloud}
             isSyncing={isSyncingCloud}
             onStartNew={handleStartNew}
+            onStartNewOpenHome={handleStartNewOpenHome}
             onOpenReport={handleOpenReport}
             onLoadDemo={handleLoadDemo}
             onDeleteReport={handleDeleteReport}
@@ -712,19 +775,30 @@ const InspectNowWorkspace: React.FC = () => {
                     <p className="text-xs text-slate-200">
                       Signed by both Landlord/Agent and Tenant
                       {report.signedAt ? ` at ${new Date(report.signedAt).toUTCString()}` : ''}.
-                      Photos and notes are permanently locked.
+                      Unlock anytime if you need to edit photos, details, or signatures.
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleShareOrDownloadReport(report)}
-                  disabled={isExporting}
-                  className="btn-primary btn-sm flex-center gap-xs"
-                >
-                  <Share2 size={13} />
-                  <span>{isExporting ? 'Preparing...' : 'Share / Download PDF'}</span>
-                </button>
+                <div className="flex items-center gap-xs flex-wrap">
+                  <button
+                    type="button"
+                    onClick={handleUnlockReport}
+                    className="btn-secondary btn-sm flex-center gap-xs"
+                    title="Unlock this inspection to make edits or re-sign"
+                  >
+                    <Unlock size={13} />
+                    <span>Unlock to Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleShareOrDownloadReport(report)}
+                    disabled={isExporting}
+                    className="btn-primary btn-sm flex-center gap-xs"
+                  >
+                    <Share2 size={13} />
+                    <span>{isExporting ? 'Preparing...' : 'Share / Download PDF'}</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -848,9 +922,38 @@ const InspectNowWorkspace: React.FC = () => {
                         <option value="move-out">Move-out / Bond Inspection</option>
                         <option value="routine">Routine Periodic Inspection</option>
                         <option value="pre-purchase">Pre-Purchase Condition Check</option>
+                        <option value="open-home">Open Home / Visitor Sign-In</option>
                       </select>
                     </div>
                   </div>
+
+                  {/* Open Home Quick Setup Banner */}
+                  {report.inspectionType === 'open-home' && (
+                    <div className="condition-locker-card">
+                      <div className="flex-between flex-wrap gap-sm">
+                        <div>
+                          <div className="flex items-center gap-xs mb-2xs">
+                            <QrCode size={16} className="text-sky-400" />
+                            <h3 className="text-sm font-bold text-white">
+                              Open Home Mode Active
+                            </h3>
+                          </div>
+                          <p className="text-xs text-slate-300">
+                            Upload property files (floor plans, LIM, disclosures), generate your QR
+                            sign-in poster, or launch iPad Kiosk Mode in the Open House tab.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('open-house')}
+                          className="btn-primary btn-sm flex-center gap-xs"
+                        >
+                          <QrCode size={14} />
+                          <span>Setup Open House &amp; Files →</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Move-Out Condition Locker: Link Original Move-In Inspection */}
                   {report.inspectionType === 'move-out' && (
@@ -1263,67 +1366,86 @@ const InspectNowWorkspace: React.FC = () => {
                     className="hidden"
                   />
 
-                  {/* 3 Prominent Action Buttons */}
-                  {!isLocked && (
-                  <div className="photo-actions-grid">
-                    <button
-                      type="button"
-                      onClick={() => setShowHubMultiShot(true)}
-                      disabled={hubIsCompressing}
-                      className="btn-primary photo-action-btn"
-                      title="Open live multi-shot camera to take continuous photos in this room"
-                    >
-                      <Camera size={16} className="stroke-[2.5]" />
-                      <span>Multi-Shot Camera</span>
-                    </button>
+                  {/* 3 Prominent Action Buttons & Drag/Drop Zone */}
+                  {isLocked ? (
+                    <div className="locked-banner mb-0">
+                      <div className="locked-banner-left">
+                        <Lock size={16} className="text-emerald-400 shrink-0" />
+                        <span className="text-xs text-slate-200">
+                          This inspection is currently locked. Unlock it to take or upload more photos.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleUnlockReport}
+                        className="btn-primary btn-sm flex-center gap-xs"
+                      >
+                        <Unlock size={13} />
+                        <span>Unlock to Add Photos</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="photo-actions-grid">
+                        <button
+                          type="button"
+                          onClick={() => setShowHubMultiShot(true)}
+                          disabled={hubIsCompressing}
+                          className="btn-primary photo-action-btn"
+                          title="Open live multi-shot camera to take continuous photos in this room"
+                        >
+                          <Camera size={16} className="stroke-[2.5]" />
+                          <span>Multi-Shot Camera</span>
+                        </button>
 
-                    <button
-                      type="button"
-                      onClick={() => hubFileInputRef.current?.click()}
-                      disabled={hubIsCompressing}
-                      className="btn-secondary photo-action-btn"
-                      title="Select one or multiple photos from gallery or files"
-                    >
-                      <ImageIcon size={16} />
-                      <span>Select Photos</span>
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => hubFileInputRef.current?.click()}
+                          disabled={hubIsCompressing}
+                          className="btn-secondary photo-action-btn"
+                          title="Select one or multiple photos from gallery or files"
+                        >
+                          <ImageIcon size={16} />
+                          <span>Select Photos</span>
+                        </button>
 
-                    <button
-                      type="button"
-                      onClick={() => hubFolderInputRef.current?.click()}
-                      disabled={hubIsCompressing}
-                      className="btn-secondary photo-action-btn"
-                      title="Upload all photos directly from an entire folder"
-                    >
-                      <FolderOpen size={16} />
-                      <span>Load from Folder</span>
-                    </button>
-                  </div>
+                        <button
+                          type="button"
+                          onClick={() => hubFolderInputRef.current?.click()}
+                          disabled={hubIsCompressing}
+                          className="btn-secondary photo-action-btn"
+                          title="Upload all photos directly from an entire folder"
+                        >
+                          <FolderOpen size={16} />
+                          <span>Load from Folder</span>
+                        </button>
+                      </div>
+
+                      {/* Drag & Drop Zone */}
+                      <div
+                        className={`photo-drop-zone ${hubIsDragging ? 'dragging' : ''}`}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setHubIsDragging(true);
+                        }}
+                        onDragLeave={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setHubIsDragging(false);
+                        }}
+                        onDrop={handleHubDrop}
+                      >
+                        <UploadCloud size={20} className="text-muted mb-2xs" />
+                        <p className="drop-zone-text">
+                          Drag &amp; drop photos or whole folders into{' '}
+                          <strong>
+                            {report.areas.find((a) => a.id === currentUploadTargetId)?.name || 'the selected room'}
+                          </strong>
+                        </p>
+                      </div>
+                    </>
                   )}
-
-                  {/* Drag & Drop Zone */}
-                  <div
-                    className={`photo-drop-zone ${hubIsDragging ? 'dragging' : ''}`}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setHubIsDragging(true);
-                    }}
-                    onDragLeave={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setHubIsDragging(false);
-                    }}
-                    onDrop={handleHubDrop}
-                  >
-                    <UploadCloud size={20} className="text-muted mb-2xs" />
-                    <p className="drop-zone-text">
-                      Drag &amp; drop photos or whole folders into{' '}
-                      <strong>
-                        {report.areas.find((a) => a.id === currentUploadTargetId)?.name || 'the selected room'}
-                      </strong>
-                    </p>
-                  </div>
 
                   {/* Compression Progress Bar */}
                   {hubIsCompressing && hubProgress && (
@@ -1567,13 +1689,35 @@ const InspectNowWorkspace: React.FC = () => {
                       <h2 className="card-title">Dual-Party Digital Sign-Off &amp; Condition Lock</h2>
                       <p className="card-subtitle">
                         Once both Landlord / Agent and Tenant sign below, this report locks with a
-                        verified UTC timestamp so all photos and notes become read-only.
+                        verified UTC timestamp. You can unlock anytime if you need to correct an error.
                       </p>
                     </div>
-                    {isLocked && (
-                      <span className="locked-pill-badge">
-                        <Lock size={11} /> Locked UTC
-                      </span>
+                    {isLocked ? (
+                      <div className="flex items-center gap-xs">
+                        <span className="locked-pill-badge">
+                          <Lock size={11} /> Locked UTC
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleUnlockReport}
+                          className="btn-secondary btn-sm flex-center gap-xs"
+                        >
+                          <Unlock size={12} />
+                          <span>Unlock to Edit</span>
+                        </button>
+                      </div>
+                    ) : (
+                      (report.landlordSignatureUrl || report.signatures?.inspector?.signatureData) &&
+                      (report.tenantSignatureUrl || report.signatures?.tenant?.signatureData) && (
+                        <button
+                          type="button"
+                          onClick={handleLockReport}
+                          className="btn-primary btn-sm flex-center gap-xs"
+                        >
+                          <Lock size={12} />
+                          <span>Re-Lock &amp; Seal Report</span>
+                        </button>
+                      )
                     )}
                   </div>
 
@@ -1587,6 +1731,7 @@ const InspectNowWorkspace: React.FC = () => {
                       }
                       disabled={isLocked}
                       signedTimestamp={report.signedAt}
+                      onUnlock={handleUnlockReport}
                       onSave={(signatureData) => handleDualPartySignature('landlord', signatureData)}
                     />
 
@@ -1599,6 +1744,7 @@ const InspectNowWorkspace: React.FC = () => {
                       }
                       disabled={isLocked}
                       signedTimestamp={report.signedAt}
+                      onUnlock={handleUnlockReport}
                       onSave={(signatureData) => handleDualPartySignature('tenant', signatureData)}
                     />
                   </div>
@@ -1643,6 +1789,15 @@ const InspectNowWorkspace: React.FC = () => {
                       <Download size={14} />
                       <span>{isExporting ? 'Generating PDF...' : '1-Tap Share / Download PDF'}</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={handleBackToDashboard}
+                      className="btn-secondary flex-center gap-xs"
+                    >
+                      <Save size={15} />
+                      <span>Save &amp; Close Inspection</span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1657,6 +1812,10 @@ const InspectNowWorkspace: React.FC = () => {
                 onUpdatePropertyPackUrl={(propertyPackUrl) =>
                   setReport({ ...report, propertyPackUrl })
                 }
+                onUpdatePropertyPackFiles={(propertyPackFiles) =>
+                  setReport({ ...report, propertyPackFiles })
+                }
+                onSaveAndClose={handleBackToDashboard}
               />
             )}
           </div>

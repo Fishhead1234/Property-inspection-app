@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import QRCode from 'qrcode';
 import {
   fetchPublicPropertyForOpenHouse,
   submitOpenHouseLead,
@@ -7,6 +8,7 @@ import {
   type PublicPropertyPreview,
   type OpenHouseLead
 } from '../services/openHouseService';
+import { formatBytes } from '../utils/imageCompressor';
 import {
   Home,
   CheckCircle2,
@@ -19,7 +21,8 @@ import {
   RotateCcw,
   X,
   Loader2,
-  ShieldCheck
+  ShieldCheck,
+  FileText
 } from 'lucide-react';
 
 interface Props {
@@ -54,6 +57,21 @@ export const OpenHouseVisitorPage: React.FC<Props> = ({
   const [unlocked, setUnlocked] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
   const [kioskCountdown, setKioskCountdown] = useState(5);
+  const [packQrUrl, setPackQrUrl] = useState<string>('');
+
+  const primaryPackLink =
+    property?.propertyPackUrl || property?.propertyPackFiles?.[0]?.url || '';
+
+  useEffect(() => {
+    if (!unlocked || !primaryPackLink) return;
+    QRCode.toDataURL(primaryPackLink, {
+      width: 240,
+      margin: 2,
+      color: { dark: '#0F172A', light: '#FFFFFF' }
+    })
+      .then((qr) => setPackQrUrl(qr))
+      .catch(() => setPackQrUrl(''));
+  }, [unlocked, primaryPackLink]);
 
   useEffect(() => {
     if (initialProperty) {
@@ -224,24 +242,64 @@ export const OpenHouseVisitorPage: React.FC<Props> = ({
               Thank you for signing in. Your Property Pack is now unlocked below.
             </p>
 
-            {property.propertyPackUrl ? (
+            {primaryPackLink || (property.propertyPackFiles && property.propertyPackFiles.length > 0) ? (
               <div className="unlock-pack-box">
-                <a
-                  href={property.propertyPackUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn-hero-primary w-full flex-center gap-xs"
-                >
-                  <FileDown size={18} />
-                  <span>View / Download Property Pack</span>
-                  <ExternalLink size={14} />
-                </a>
+                {primaryPackLink && (
+                  <a
+                    href={primaryPackLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-hero-primary w-full flex-center gap-xs"
+                  >
+                    <FileDown size={18} />
+                    <span>View / Download Property Pack</span>
+                    <ExternalLink size={14} />
+                  </a>
+                )}
+
+                {property.propertyPackFiles && property.propertyPackFiles.length > 0 && (
+                  <div className="mt-sm space-y-xs text-left">
+                    {property.propertyPackFiles.map((file) => (
+                      <a
+                        key={file.id}
+                        href={file.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="pack-file-download-row"
+                      >
+                        <div className="flex items-center gap-xs min-w-0">
+                          <FileText size={14} className="text-sky-400 shrink-0" />
+                          <span className="truncate text-xs font-semibold text-white">
+                            {file.name}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-sky-300 shrink-0">
+                          {formatBytes(file.size)} ↗
+                        </span>
+                      </a>
+                    ))}
+                  </div>
+                )}
+
+                {packQrUrl && (
+                  <div className="mt-md pt-sm border-t border-slate-700/60">
+                    <p className="text-[11px] text-slate-300 mb-xs font-semibold">
+                      Scan QR with your phone to download instantly:
+                    </p>
+                    <img
+                      src={packQrUrl}
+                      alt="Property Pack Download QR Code"
+                      className="w-32 h-32 mx-auto rounded-lg bg-white p-1.5"
+                    />
+                  </div>
+                )}
+
                 <p className="text-xs text-emerald-300 mt-sm flex-center gap-xs">
                   <Mail size={13} />
                   <span>
                     {emailSent
-                      ? `A copy has also been emailed to ${email}`
-                      : `Direct link ready above for ${email}`}
+                      ? `Property Pack link has also been emailed to ${email}`
+                      : `Direct link & QR ready above for ${email}`}
                   </span>
                 </p>
               </div>

@@ -1,6 +1,6 @@
-export type InspectionType = 'move-in' | 'move-out' | 'routine' | 'pre-purchase';
+export type InspectionType = 'move-in' | 'move-out' | 'routine' | 'pre-purchase' | 'open-home';
 
-export type ReportType = 'routine' | 'move_in' | 'move_out' | 'pre_purchase';
+export type ReportType = 'routine' | 'move_in' | 'move_out' | 'pre_purchase' | 'open_home';
 
 export type ConditionRating = 'clean' | 'fair' | 'damaged' | 'na';
 
@@ -12,6 +12,8 @@ export function toReportType(type: InspectionType): ReportType {
       return 'move_out';
     case 'pre-purchase':
       return 'pre_purchase';
+    case 'open-home':
+      return 'open_home';
     default:
       return 'routine';
   }
@@ -25,9 +27,20 @@ export function fromReportType(type?: ReportType | null): InspectionType {
       return 'move-out';
     case 'pre_purchase':
       return 'pre-purchase';
+    case 'open_home':
+      return 'open-home';
     default:
       return 'routine';
   }
+}
+
+export interface PropertyPackFile {
+  id: string;
+  name: string;
+  url: string;
+  size: number;
+  contentType: string;
+  uploadedAt: string;
 }
 
 export interface InspectionPhoto {
@@ -92,6 +105,7 @@ export interface InspectionReport {
   signedAt?: string | null; // UTC ISO timestamp when both parties signed & locked
   isLocked?: boolean; // Read-only condition locker state
   propertyPackUrl?: string | null; // R2 or Google Drive link to floor plan / disclosures
+  propertyPackFiles?: PropertyPackFile[]; // Uploaded property files (PDFs, floor plans, LIM, disclosures)
   inspectorName: string;
   inspectorCompany: string;
   inspectorEmail: string;

@@ -1,15 +1,16 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import QRCode from 'qrcode';
-import type { InspectionReport } from '../types/inspection';
+import type { InspectionReport, PropertyPackFile } from '../types/inspection';
 import {
   fetchLeadsForProperty,
   exportLeadsToCsv,
-  uploadPropertyPackPdfToR2,
+  uploadPropertyPackFileToR2,
   reportToPublicPreview,
   INTEREST_LEVELS,
   type OpenHouseLead,
   type InterestLevel
 } from '../services/openHouseService';
+import { formatBytes } from '../utils/imageCompressor';
 import { OpenHouseVisitorPage } from './OpenHouseVisitorPage';
 import {
   QrCode,
@@ -26,15 +27,25 @@ import {
   Mail,
   Phone,
   Loader2,
-  Link2
+  Link2,
+  FileText,
+  Trash2,
+  Save
 } from 'lucide-react';
 
 interface Props {
   report: InspectionReport;
   onUpdatePropertyPackUrl: (url: string) => void;
+  onUpdatePropertyPackFiles: (files: PropertyPackFile[]) => void;
+  onSaveAndClose?: () => void;
 }
 
-export const OpenHouseTab: React.FC<Props> = ({ report, onUpdatePropertyPackUrl }) => {
+export const OpenHouseTab: React.FC<Props> = ({
+  report,
+  onUpdatePropertyPackUrl,
+  onUpdatePropertyPackFiles,
+  onSaveAndClose
+}) => {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copiedLink, setCopiedLink] = useState(false);
   const [isKioskOpen, setIsKioskOpen] = useState(false);
@@ -138,20 +149,39 @@ export const OpenHouseTab: React.FC<Props> = ({ report, onUpdatePropertyPackUrl 
   };
 
   const handlePackFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+    const filesToUpload = Array.from(fileList);
     if (e.target) e.target.value = '';
-    if (!file) return;
 
     setIsUploadingPack(true);
     try {
-      const publicUrl = await uploadPropertyPackPdfToR2(file, report.id);
-      onUpdatePropertyPackUrl(publicUrl);
+      const uploaded: PropertyPackFile[] = [];
+      for (const file of filesToUpload) {
+        const saved = await uploadPropertyPackFileToR2(file, report.id);
+        uploaded.push(saved);
+      }
+      const nextFiles = [...(report.propertyPackFiles || []), ...uploaded];
+      onUpdatePropertyPackFiles(nextFiles);
+      if (!report.propertyPackUrl && uploaded[0]?.url) {
+        onUpdatePropertyPackUrl(uploaded[0].url);
+      }
     } catch (err) {
       console.error('Property Pack upload failed:', err);
       const msg = err instanceof Error ? err.message : 'Please try again.';
-      alert(`Could not upload Property Pack PDF: ${msg}`);
+      alert(`Could not upload Property Pack file(s): ${msg}`);
     } finally {
       setIsUploadingPack(false);
+    }
+  };
+
+  const handleDeletePackFile = (fileId: string) => {
+    const existing = report.propertyPackFiles || [];
+    const target = existing.find((f) => f.id === fileId);
+    const remaining = existing.filter((f) => f.id !== fileId);
+    onUpdatePropertyPackFiles(remaining);
+    if (target && report.propertyPackUrl === target.url) {
+      onUpdatePropertyPackUrl(remaining[0]?.url || '');
     }
   };
 
@@ -183,7 +213,8 @@ export const OpenHouseTab: React.FC<Props> = ({ report, onUpdatePropertyPackUrl 
         <input
           ref={packFileInputRef}
           type="file"
-          accept="application/pdf"
+          accept=".pdf,.doc,.docx,.zip,image/*"
+          multiple
           onChange={handlePackFileUpload}
           className="hidden"
         />
@@ -193,7 +224,7 @@ export const OpenHouseTab: React.FC<Props> = ({ report, onUpdatePropertyPackUrl 
             type="url"
             value={report.propertyPackUrl || ''}
             onChange={(e) => onUpdatePropertyPackUrl(e.target.value)}
-            placeholder="https://drive.google.com/... or https://pub-xxx.r2.dev/..."
+            placeholder="Paste Google Drive / Dropbox / R2 link or upload files →"
             className="flex-1 min-w-[220px]"
           />
 
@@ -201,17 +232,17 @@ export const OpenHouseTab: React.FC<Props> = ({ report, onUpdatePropertyPackUrl 
             type="button"
             disabled={isUploadingPack}
             onClick={() => packFileInputRef.current?.click()}
-            className="btn-secondary btn-sm flex-center gap-xs"
+            className="btn-primary btn-sm flex-center gap-xs"
           >
             {isUploadingPack ? (
               <>
                 <Loader2 size={14} className="animate-spin" />
-                <span>Uploading PDF...</span>
+                <span>Uploading...</span>
               </>
             ) : (
               <>
                 <UploadCloud size={14} />
-                <span>Upload PDF to R2</span>
+                <span>Upload Property Files</span>
               </>
             )}
           </button>
@@ -228,6 +259,45 @@ export const OpenHouseTab: React.FC<Props> = ({ report, onUpdatePropertyPackUrl 
             </a>
           )}
         </div>
+
+        {/* Uploaded Property Pack Files List */}
+        {report.propertyPackFiles && report.propertyPackFiles.length > 0 && (
+          <div className="mt-md space-y-xs">
+            <p className="text-xs font-bold uppercase tracking-wider text-muted">
+              Uploaded Property Files ({report.propertyPackFiles.length}) — Sent &amp; Unlocked for Visitors
+            </p>
+            {report.propertyPackFiles.map((file) => (
+              <div key={file.id} className="pack-file-row">
+                <div className="flex items-center gap-xs min-w-0">
+                  <FileText size={15} className="text-sky-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white truncate">{file.name}</div>
+                    <div className="text-[11px] text-muted">{formatBytes(file.size)}</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-xs shrink-0">
+                  <a
+                    href={file.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-secondary btn-sm flex-center gap-2xs text-xs"
+                  >
+                    <ExternalLink size={12} />
+                    <span>Open</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePackFile(file.id)}
+                    className="btn-icon-subtle text-muted hover:text-danger"
+                    title="Remove file"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* 2. QR Code Poster & iPad Kiosk Mode */}
@@ -432,6 +502,20 @@ export const OpenHouseTab: React.FC<Props> = ({ report, onUpdatePropertyPackUrl 
           </div>
         )}
       </div>
+
+      {/* Save & Close Footer */}
+      {onSaveAndClose && (
+        <div className="flex justify-end mt-md">
+          <button
+            type="button"
+            onClick={onSaveAndClose}
+            className="btn-primary flex-center gap-xs"
+          >
+            <Save size={15} />
+            <span>Save &amp; Close Property</span>
+          </button>
+        </div>
+      )}
 
       {/* Full-Screen iPad Kiosk Mode Overlay */}
       {isKioskOpen && (

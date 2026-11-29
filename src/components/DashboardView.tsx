@@ -20,7 +20,8 @@ import {
   Cloud,
   RefreshCw,
   Database,
-  Lock
+  Lock,
+  QrCode
 } from 'lucide-react';
 
 interface Props {
@@ -30,6 +31,7 @@ interface Props {
   onSyncCloud?: () => void;
   isSyncing?: boolean;
   onStartNew: () => void;
+  onStartNewOpenHome?: () => void;
   onOpenReport: (report: InspectionReport) => void;
   onLoadDemo: () => void;
   onDeleteReport: (id: string) => void;
@@ -45,6 +47,7 @@ export const DashboardView: React.FC<Props> = ({
   onSyncCloud,
   isSyncing,
   onStartNew,
+  onStartNewOpenHome,
   onOpenReport,
   onLoadDemo,
   onDeleteReport,
@@ -99,6 +102,18 @@ export const DashboardView: React.FC<Props> = ({
               <Plus size={22} className="stroke-[2.5]" />
               <span>Start New Inspection</span>
             </button>
+
+            {onStartNewOpenHome && (
+              <button
+                type="button"
+                onClick={onStartNewOpenHome}
+                className="btn-hero-secondary"
+                id="btn-hero-start-open-home"
+              >
+                <QrCode size={18} className="text-sky-400" />
+                <span>New Open Home</span>
+              </button>
+            )}
 
             {reports.length === 0 && (
               <button
@@ -292,6 +307,8 @@ export const DashboardView: React.FC<Props> = ({
                   ? 'Move-Out'
                   : item.inspectionType === 'routine'
                   ? 'Routine'
+                  : item.inspectionType === 'open-home'
+                  ? 'Open Home'
                   : 'Pre-Purchase';
 
               return (

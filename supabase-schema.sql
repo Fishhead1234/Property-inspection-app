@@ -9,7 +9,7 @@ create table if not exists public.inspections (
   user_id uuid references auth.users(id) on delete set null,
   user_email text,
   property_address text not null default 'Untitled Property',
-  report_type text not null default 'routine' check (report_type in ('routine', 'move_in', 'move_out', 'pre_purchase')),
+  report_type text not null default 'routine' check (report_type in ('routine', 'move_in', 'move_out', 'pre_purchase', 'open_home')),
   linked_move_in_id text references public.inspections(id) on delete set null,
   landlord_signature_url text,
   tenant_signature_url text,

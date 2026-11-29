@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { RotateCcw, Check, PenTool, Lock } from 'lucide-react';
+import { RotateCcw, Check, PenTool, Lock, Unlock } from 'lucide-react';
 
 interface Props {
   initialSignature?: string;
@@ -8,6 +8,7 @@ interface Props {
   title: string;
   disabled?: boolean;
   signedTimestamp?: string | null;
+  onUnlock?: () => void;
 }
 
 export const SignaturePad: React.FC<Props> = ({
@@ -16,7 +17,8 @@ export const SignaturePad: React.FC<Props> = ({
   onSave,
   title,
   disabled = false,
-  signedTimestamp
+  signedTimestamp,
+  onUnlock
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isDrawing, setIsDrawing] = useState(false);
@@ -172,12 +174,25 @@ export const SignaturePad: React.FC<Props> = ({
             <span>Clear</span>
           </button>
         ) : (
-          <span className="text-xs text-emerald-400 font-semibold flex-center gap-xs">
-            <Lock size={12} />
-            <span>
-              Locked{signedTimestamp ? ` • ${new Date(signedTimestamp).toUTCString()}` : ''}
+          <div className="flex-between w-full gap-xs flex-wrap">
+            <span className="text-xs text-emerald-400 font-semibold flex-center gap-xs">
+              <Lock size={12} />
+              <span>
+                Locked{signedTimestamp ? ` • ${new Date(signedTimestamp).toUTCString()}` : ''}
+              </span>
             </span>
-          </span>
+            {onUnlock && (
+              <button
+                type="button"
+                onClick={onUnlock}
+                className="btn-secondary btn-sm flex-center gap-xs"
+                title="Unlock report to edit or re-sign"
+              >
+                <Unlock size={12} />
+                <span>Unlock to Edit</span>
+              </button>
+            )}
+          </div>
         )}
 
         {!disabled && savedSuccess && (

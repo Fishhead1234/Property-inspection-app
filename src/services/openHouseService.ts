@@ -1,4 +1,4 @@
-import type { InspectionReport } from '../types/inspection';
+import type { InspectionReport, PropertyPackFile } from '../types/inspection';
 import { getSupabaseClient } from './supabaseClient';
 import { getReport } from './storageService';
 
@@ -26,6 +26,7 @@ export interface PublicPropertyPreview {
   propertyAddress: string;
   coverPhotoUrl: string | null;
   propertyPackUrl: string | null;
+  propertyPackFiles: PropertyPackFile[];
   agentName: string;
   agentCompany: string;
   agentEmail: string;
@@ -70,11 +71,13 @@ export function extractCoverPhotoUrl(report: InspectionReport): string | null {
 }
 
 export function reportToPublicPreview(report: InspectionReport): PublicPropertyPreview {
+  const files = report.propertyPackFiles || [];
   return {
     id: report.id,
     propertyAddress: report.propertyAddress || 'Open House Property',
     coverPhotoUrl: extractCoverPhotoUrl(report),
-    propertyPackUrl: report.propertyPackUrl || null,
+    propertyPackUrl: report.propertyPackUrl || files[0]?.url || null,
+    propertyPackFiles: files,
     agentName: report.inspectorName || 'Property Agent',
     agentCompany: report.inspectorCompany || 'InspectNow',
     agentEmail: report.inspectorEmail || '',
@@ -142,13 +145,24 @@ export async function fetchPublicPropertyForOpenHouse(
 }
 
 /**
- * Uploads a Property Pack PDF file directly to Cloudflare R2 via /api/upload-url.
+ * Uploads a Property Pack document (PDF, Word, ZIP, or image) directly to Cloudflare R2 via /api/upload-url.
  */
-export async function uploadPropertyPackPdfToR2(
+export async function uploadPropertyPackFileToR2(
   file: File,
   propertyId: string
-): Promise<string> {
-  const contentType = file.type || 'application/pdf';
+): Promise<PropertyPackFile> {
+  let contentType = file.type;
+  if (!contentType) {
+    const ext = file.name.split('.').pop()?.toLowerCase();
+    if (ext === 'pdf') contentType = 'application/pdf';
+    else if (ext === 'docx') contentType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    else if (ext === 'doc') contentType = 'application/msword';
+    else if (ext === 'zip') contentType = 'application/zip';
+    else if (ext === 'png') contentType = 'image/png';
+    else if (ext === 'webp') contentType = 'image/webp';
+    else contentType = 'image/jpeg';
+  }
+
   const presignRes = await fetch('/api/upload-url', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -176,10 +190,17 @@ export async function uploadPropertyPackPdfToR2(
   });
 
   if (!putRes.ok) {
-    throw new Error(`Failed to upload Property Pack to R2 (HTTP ${putRes.status})`);
+    throw new Error(`Failed to upload Property Pack file to R2 (HTTP ${putRes.status})`);
   }
 
-  return publicUrl;
+  return {
+    id: 'pack_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+    name: file.name,
+    url: publicUrl,
+    size: file.size,
+    contentType,
+    uploadedAt: new Date().toISOString()
+  };
 }
 
 export interface SubmitLeadInput {
@@ -247,7 +268,8 @@ export async function submitOpenHouseLead(input: SubmitLeadInput): Promise<Submi
   let emailSent = false;
   let emailMessage: string | undefined;
 
-  if (input.property.propertyPackUrl) {
+  const hasPack = Boolean(input.property.propertyPackUrl || input.property.propertyPackFiles.length > 0);
+  if (hasPack) {
     try {
       const res = await fetch('/api/send-pack', {
         method: 'POST',
@@ -256,7 +278,8 @@ export async function submitOpenHouseLead(input: SubmitLeadInput): Promise<Submi
           visitorName: newLead.full_name,
           visitorEmail: newLead.email,
           propertyAddress: input.property.propertyAddress,
-          propertyPackUrl: input.property.propertyPackUrl,
+          propertyPackUrl: input.property.propertyPackUrl || input.property.propertyPackFiles[0]?.url || '',
+          propertyPackFiles: input.property.propertyPackFiles.map((f) => ({ name: f.name, url: f.url })),
           agentName: input.property.agentName,
           agentCompany: input.property.agentCompany,
           agentEmail: input.property.agentEmail,

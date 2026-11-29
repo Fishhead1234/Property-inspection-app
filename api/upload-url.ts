@@ -9,7 +9,12 @@ const ALLOWED_CONTENT_TYPES: Record<string, string> = {
   'image/jpg': 'jpg',
   'image/png': 'png',
   'image/avif': 'avif',
-  'application/pdf': 'pdf'
+  'application/pdf': 'pdf',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/zip': 'zip',
+  'application/x-zip-compressed': 'zip',
+  'text/plain': 'txt'
 };
 
 interface UploadUrlRequestBody {

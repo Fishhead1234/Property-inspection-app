@@ -4,9 +4,16 @@
 -- Safe to re-run (idempotent).
 -- ==============================================================================
 
--- 1. Add property_pack_url to inspections (properties) table
+-- 1. Add property_pack_url to inspections (properties) table and allow 'open_home' report_type
 alter table public.inspections
   add column if not exists property_pack_url text;
+
+alter table public.inspections
+  drop constraint if exists inspections_report_type_check;
+
+alter table public.inspections
+  add constraint inspections_report_type_check
+  check (report_type in ('routine', 'move_in', 'move_out', 'pre_purchase', 'open_home'));
 
 -- 2. Create open_house_leads table
 create table if not exists public.open_house_leads (
