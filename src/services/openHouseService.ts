@@ -438,3 +438,64 @@ export async function sendPropertyPackToLead(
   };
 }
 
+export interface UpdateLeadInput {
+  full_name: string;
+  email: string;
+  phone: string;
+  interest_level: InterestLevel;
+  notes: string;
+}
+
+/**
+ * Updates an existing open house lead's contact details in Supabase and local storage.
+ */
+export async function updateOpenHouseLead(
+  lead: OpenHouseLead,
+  updates: UpdateLeadInput
+): Promise<{ updatedLead: OpenHouseLead; savedToCloud: boolean; error: string | null }> {
+  const updatedLead: OpenHouseLead = {
+    ...lead,
+    full_name: updates.full_name.trim(),
+    email: updates.email.trim(),
+    phone: updates.phone.trim(),
+    interest_level: updates.interest_level,
+    notes: updates.notes.trim()
+  };
+
+  let savedToCloud = false;
+  let cloudError: string | null = null;
+  const client = getSupabaseClient();
+
+  if (client) {
+    try {
+      const { error } = await client
+        .from('open_house_leads')
+        .update({
+          full_name: updatedLead.full_name,
+          email: updatedLead.email,
+          phone: updatedLead.phone || null,
+          interest_level: updatedLead.interest_level,
+          notes: updatedLead.notes || null
+        })
+        .eq('id', lead.id);
+
+      if (!error) {
+        savedToCloud = true;
+      } else {
+        cloudError = error.message;
+        console.warn('Supabase open_house_leads update warning:', error.message);
+      }
+    } catch (err: unknown) {
+      cloudError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  saveLocalLead(lead.property_id, updatedLead);
+
+  return {
+    updatedLead,
+    savedToCloud,
+    error: cloudError
+  };
+}
+

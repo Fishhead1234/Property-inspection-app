@@ -6,6 +6,7 @@ import {
   exportLeadsToCsv,
   uploadPropertyPackFileToR2,
   sendPropertyPackToLead,
+  updateOpenHouseLead,
   reportToPublicPreview,
   INTEREST_LEVELS,
   type OpenHouseLead,
@@ -32,7 +33,9 @@ import {
   FileText,
   Trash2,
   Save,
-  Send
+  Send,
+  Pencil,
+  X
 } from 'lucide-react';
 
 interface Props {
@@ -58,6 +61,21 @@ export const OpenHouseTab: React.FC<Props> = ({
   const [filterLevel, setFilterLevel] = useState<'All' | InterestLevel>('All');
   const [sendingPackLeadId, setSendingPackLeadId] = useState<string | null>(null);
   const [sentPackLeadIds, setSentPackLeadIds] = useState<Record<string, boolean>>({});
+  const [editingLeadId, setEditingLeadId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<{
+    full_name: string;
+    email: string;
+    phone: string;
+    interest_level: InterestLevel;
+    notes: string;
+  }>({
+    full_name: '',
+    email: '',
+    phone: '',
+    interest_level: 'Pre-approved',
+    notes: ''
+  });
+  const [isSavingLead, setIsSavingLead] = useState(false);
   const packFileInputRef = useRef<HTMLInputElement>(null);
 
   const visitorUrl =
@@ -216,6 +234,43 @@ export const OpenHouseTab: React.FC<Props> = ({
       alert(`Could not send Property Pack: ${msg}`);
     } finally {
       setSendingPackLeadId(null);
+    }
+  };
+
+  const startEditingLead = (lead: OpenHouseLead) => {
+    setEditingLeadId(lead.id);
+    setEditDraft({
+      full_name: lead.full_name,
+      email: lead.email,
+      phone: lead.phone || '',
+      interest_level: lead.interest_level,
+      notes: lead.notes || ''
+    });
+  };
+
+  const cancelEditingLead = () => {
+    setEditingLeadId(null);
+  };
+
+  const handleSaveEditedLead = async (e: React.FormEvent, lead: OpenHouseLead) => {
+    e.preventDefault();
+    if (!editDraft.full_name.trim() || !editDraft.email.trim()) {
+      alert('Full Name and Email are required.');
+      return;
+    }
+
+    setIsSavingLead(true);
+    try {
+      const { updatedLead, error } = await updateOpenHouseLead(lead, editDraft);
+      setLeads((prev) => prev.map((l) => (l.id === lead.id ? updatedLead : l)));
+      setEditingLeadId(null);
+      if (error) {
+        setLeadsNotice(
+          `Saved locally, but cloud update returned: ${error}. Re-run supabase-migration-open-house.sql to enable cloud updates.`
+        );
+      }
+    } finally {
+      setIsSavingLead(false);
     }
   };
 
@@ -488,88 +543,221 @@ export const OpenHouseTab: React.FC<Props> = ({
           </div>
         ) : (
           <div className="lead-feed-list">
-            {filteredLeads.map((lead) => (
-              <div key={lead.id} className="lead-card">
-                <div className="lead-card-top">
-                  <div>
-                    <h4 className="text-sm font-bold text-white">{lead.full_name}</h4>
-                    <div className="lead-contact-row">
-                      <a href={`mailto:${lead.email}`} className="lead-contact-link">
-                        <Mail size={12} /> {lead.email}
-                      </a>
-                      {lead.phone && (
-                        <a href={`tel:${lead.phone}`} className="lead-contact-link">
-                          <Phone size={12} /> {lead.phone}
+            {filteredLeads.map((lead) => {
+              const isEditingThis = editingLeadId === lead.id;
+
+              if (isEditingThis) {
+                return (
+                  <form
+                    key={lead.id}
+                    onSubmit={(e) => handleSaveEditedLead(e, lead)}
+                    className="lead-card lead-card-editing"
+                  >
+                    <div className="flex-between mb-sm">
+                      <span className="text-xs font-bold uppercase tracking-wider text-sky-400">
+                        Edit Visitor Details
+                      </span>
+                      <button
+                        type="button"
+                        onClick={cancelEditingLead}
+                        className="btn-icon-subtle text-muted"
+                        title="Cancel editing"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+
+                    <div className="form-grid-2 mb-xs">
+                      <div>
+                        <label className="input-label">Full Name *</label>
+                        <input
+                          type="text"
+                          required
+                          value={editDraft.full_name}
+                          onChange={(e) =>
+                            setEditDraft({ ...editDraft, full_name: e.target.value })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="input-label">Email *</label>
+                        <input
+                          type="email"
+                          required
+                          value={editDraft.email}
+                          onChange={(e) =>
+                            setEditDraft({ ...editDraft, email: e.target.value })
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-grid-2 mb-xs">
+                      <div>
+                        <label className="input-label">Phone</label>
+                        <input
+                          type="tel"
+                          value={editDraft.phone}
+                          onChange={(e) =>
+                            setEditDraft({ ...editDraft, phone: e.target.value })
+                          }
+                        />
+                      </div>
+                      <div>
+                        <label className="input-label">Interest Level</label>
+                        <select
+                          value={editDraft.interest_level}
+                          onChange={(e) =>
+                            setEditDraft({
+                              ...editDraft,
+                              interest_level: e.target.value as InterestLevel
+                            })
+                          }
+                        >
+                          {INTEREST_LEVELS.map((lvl) => (
+                            <option key={lvl} value={lvl}>
+                              {lvl}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="mb-sm">
+                      <label className="input-label">Notes</label>
+                      <input
+                        type="text"
+                        value={editDraft.notes}
+                        onChange={(e) =>
+                          setEditDraft({ ...editDraft, notes: e.target.value })
+                        }
+                        placeholder="Optional visitor notes..."
+                      />
+                    </div>
+
+                    <div className="flex justify-end gap-xs">
+                      <button
+                        type="button"
+                        onClick={cancelEditingLead}
+                        className="btn-secondary btn-sm"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isSavingLead}
+                        className="btn-primary btn-sm flex-center gap-xs"
+                      >
+                        {isSavingLead ? (
+                          <>
+                            <Loader2 size={13} className="animate-spin" />
+                            <span>Saving...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Save size={13} />
+                            <span>Save Details</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </form>
+                );
+              }
+
+              return (
+                <div key={lead.id} className="lead-card">
+                  <div className="lead-card-top">
+                    <div>
+                      <h4 className="text-sm font-bold text-white">{lead.full_name}</h4>
+                      <div className="lead-contact-row">
+                        <a href={`mailto:${lead.email}`} className="lead-contact-link">
+                          <Mail size={12} /> {lead.email}
                         </a>
-                      )}
+                        {lead.phone && (
+                          <a href={`tel:${lead.phone}`} className="lead-contact-link">
+                            <Phone size={12} /> {lead.phone}
+                          </a>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="text-right">
+                      <span
+                        className={`lead-interest-badge ${
+                          lead.interest_level === 'Pre-approved'
+                            ? 'hot'
+                            : lead.interest_level === 'Needs Agent'
+                            ? 'warm'
+                            : 'cool'
+                        }`}
+                      >
+                        {lead.interest_level}
+                      </span>
+                      <div className="text-[11px] text-muted mt-1">
+                        {new Date(lead.created_at).toLocaleString([], {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit'
+                        })}
+                      </div>
                     </div>
                   </div>
 
-                  <div className="text-right">
-                    <span
-                      className={`lead-interest-badge ${
-                        lead.interest_level === 'Pre-approved'
-                          ? 'hot'
-                          : lead.interest_level === 'Needs Agent'
-                          ? 'warm'
-                          : 'cool'
-                      }`}
+                  {lead.notes && (
+                    <p className="lead-notes-text">&ldquo;{lead.notes}&rdquo;</p>
+                  )}
+
+                  <div className="lead-actions-row">
+                    <button
+                      type="button"
+                      onClick={() => startEditingLead(lead)}
+                      className="btn-secondary btn-sm flex-center gap-xs"
+                      title="Edit client details"
                     >
-                      {lead.interest_level}
-                    </span>
-                    <div className="text-[11px] text-muted mt-1">
-                      {new Date(lead.created_at).toLocaleString([], {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit'
-                      })}
-                    </div>
+                      <Pencil size={13} />
+                      <span>Edit</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSendEmailToLead(lead)}
+                      className="btn-secondary btn-sm flex-center gap-xs"
+                      title={`Compose email to ${lead.email}`}
+                    >
+                      <Mail size={13} />
+                      <span>Send Email</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={sendingPackLeadId === lead.id}
+                      onClick={() => handleSendPackToLead(lead)}
+                      className="btn-primary btn-sm flex-center gap-xs"
+                      title={`Email Property Pack to ${lead.email}`}
+                    >
+                      {sendingPackLeadId === lead.id ? (
+                        <>
+                          <Loader2 size={13} className="animate-spin" />
+                          <span>Sending Pack...</span>
+                        </>
+                      ) : sentPackLeadIds[lead.id] ? (
+                        <>
+                          <Check size={13} className="text-emerald-300" />
+                          <span>Pack Sent!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Send size={13} />
+                          <span>Send Property Pack</span>
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
-
-                {lead.notes && (
-                  <p className="lead-notes-text">&ldquo;{lead.notes}&rdquo;</p>
-                )}
-
-                <div className="lead-actions-row">
-                  <button
-                    type="button"
-                    onClick={() => handleSendEmailToLead(lead)}
-                    className="btn-secondary btn-sm flex-center gap-xs"
-                    title={`Compose email to ${lead.email}`}
-                  >
-                    <Mail size={13} />
-                    <span>Send Email</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={sendingPackLeadId === lead.id}
-                    onClick={() => handleSendPackToLead(lead)}
-                    className="btn-primary btn-sm flex-center gap-xs"
-                    title={`Email Property Pack to ${lead.email}`}
-                  >
-                    {sendingPackLeadId === lead.id ? (
-                      <>
-                        <Loader2 size={13} className="animate-spin" />
-                        <span>Sending Pack...</span>
-                      </>
-                    ) : sentPackLeadIds[lead.id] ? (
-                      <>
-                        <Check size={13} className="text-emerald-300" />
-                        <span>Pack Sent!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Send size={13} />
-                        <span>Send Property Pack</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

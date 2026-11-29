@@ -61,6 +61,26 @@ create policy "Authenticated property owners can view their leads"
     )
   );
 
+-- Authenticated property owners can update leads for their properties
+drop policy if exists "Authenticated property owners can update their leads" on public.open_house_leads;
+create policy "Authenticated property owners can update their leads"
+  on public.open_house_leads for update
+  to authenticated
+  using (
+    exists (
+      select 1 from public.inspections i
+      where i.id = property_id
+        and (i.user_id = auth.uid() or i.user_id is null)
+    )
+  )
+  with check (
+    exists (
+      select 1 from public.inspections i
+      where i.id = property_id
+        and (i.user_id = auth.uid() or i.user_id is null)
+    )
+  );
+
 -- Authenticated property owners can also delete leads for their properties
 drop policy if exists "Authenticated property owners can delete their leads" on public.open_house_leads;
 create policy "Authenticated property owners can delete their leads"
