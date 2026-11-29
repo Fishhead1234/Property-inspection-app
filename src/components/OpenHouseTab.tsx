@@ -450,3 +450,4 @@ export const OpenHouseTab: React.FC<Props> = ({ report, onUpdatePropertyPackUrl 
 };
 
 export default OpenHouseTab;
+

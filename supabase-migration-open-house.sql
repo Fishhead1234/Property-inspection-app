@@ -66,3 +66,4 @@ create policy "Authenticated property owners can delete their leads"
         and (i.user_id = auth.uid() or i.user_id is null)
     )
   );
+

@@ -49,3 +49,4 @@ where report_type = 'routine'
 create index if not exists idx_inspections_report_type on public.inspections(report_type);
 create index if not exists idx_inspections_linked_move_in_id on public.inspections(linked_move_in_id);
 create index if not exists idx_inspections_is_locked on public.inspections(is_locked);
+
