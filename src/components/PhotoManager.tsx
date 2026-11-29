@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import type { InspectionPhoto } from '../types/inspection';
 import { formatBytes } from '../utils/imageCompressor';
-import { compressAndUploadMultiplePhotos } from '../services/photoUploadService';
+import { compressAndUploadMultiplePhotos, compressAndUploadPhoto } from '../services/photoUploadService';
 import {
   Camera,
   Image as ImageIcon,
@@ -10,7 +10,8 @@ import {
   Maximize2,
   X,
   Sparkles,
-  UploadCloud
+  UploadCloud,
+  RefreshCw
 } from 'lucide-react';
 import { MultiShotCameraModal } from './MultiShotCameraModal';
 
@@ -32,6 +33,8 @@ export const PhotoManager: React.FC<Props> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
+  const replaceInputRef = useRef<HTMLInputElement>(null);
+  const [replacingPhotoId, setReplacingPhotoId] = useState<string | null>(null);
   const [isCompressing, setIsCompressing] = useState(false);
   const [compressProgress, setCompressProgress] = useState<{ current: number; total: number } | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<InspectionPhoto | null>(null);
@@ -131,6 +134,43 @@ export const PhotoManager: React.FC<Props> = ({
     }
   };
 
+  const triggerReplacePhoto = (id: string) => {
+    if (readOnly || isCompressing) return;
+    setReplacingPhotoId(id);
+    replaceInputRef.current?.click();
+  };
+
+  const handleReplaceFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetId = replacingPhotoId;
+    if (e.target) e.target.value = '';
+    if (!file || !targetId || readOnly) {
+      setReplacingPhotoId(null);
+      return;
+    }
+
+    setIsCompressing(true);
+    setCompressProgress({ current: 0, total: 1 });
+    try {
+      const replacement = await compressAndUploadPhoto(file, { reportId });
+      setCompressProgress({ current: 1, total: 1 });
+      const updated = photos.map((p) =>
+        p.id === targetId
+          ? { ...replacement, id: p.id, caption: p.caption }
+          : p
+      );
+      onChange(updated);
+    } catch (err) {
+      console.error('Photo replacement error:', err);
+      const msg = err instanceof Error ? err.message : 'Please try again.';
+      alert(`Error replacing photo: ${msg}`);
+    } finally {
+      setIsCompressing(false);
+      setCompressProgress(null);
+      setReplacingPhotoId(null);
+    }
+  };
+
   // Calculate total savings for this area
   const totalOriginal = photos.reduce((acc, p) => acc + p.originalSize, 0);
   const totalCompressed = photos.reduce((acc, p) => acc + p.compressedSize, 0);
@@ -191,6 +231,15 @@ export const PhotoManager: React.FC<Props> = ({
         onChange={handleInputChange}
         className="hidden"
         id={`folder-${areaName}`}
+      />
+
+      {/* 4. Single Photo Replacement Picker */}
+      <input
+        ref={replaceInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleReplaceFileChange}
+        className="hidden"
       />
 
       {/* Action Buttons & Drag/Drop (Hidden when report is locked/read-only) */}
@@ -304,14 +353,24 @@ export const PhotoManager: React.FC<Props> = ({
                       <Maximize2 size={13} />
                     </button>
                     {!readOnly && (
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(photo.id)}
-                        title="Delete photo"
-                        className="btn-icon-blur text-danger"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => triggerReplacePhoto(photo.id)}
+                          title="Replace / change this photo"
+                          className="btn-icon-blur"
+                        >
+                          <RefreshCw size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(photo.id)}
+                          title="Delete photo"
+                          className="btn-icon-blur text-danger"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </>
                     )}
                   </div>
 

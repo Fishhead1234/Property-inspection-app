@@ -9,7 +9,7 @@ import {
 } from './services/storageService';
 import { downloadA4PDF, shareOrDownloadA4PDF } from './services/pdfGenerator';
 import { formatBytes } from './utils/imageCompressor';
-import { compressAndUploadMultiplePhotos, uploadSignatureToR2 } from './services/photoUploadService';
+import { compressAndUploadMultiplePhotos, compressAndUploadPhoto, uploadSignatureToR2 } from './services/photoUploadService';
 import { AreaSection } from './components/AreaSection';
 import { SignaturePad } from './components/SignaturePad';
 import { PDFPreviewModal } from './components/PDFPreviewModal';
@@ -48,7 +48,9 @@ import {
   Share2,
   Columns2,
   QrCode,
-  Save
+  Save,
+  Trash2,
+  RefreshCw
 } from 'lucide-react';
 
 function getOpenHousePropertyIdFromPath(): string | null {
@@ -89,6 +91,8 @@ const InspectNowWorkspace: React.FC = () => {
   const hubCameraInputRef = useRef<HTMLInputElement>(null);
   const hubFileInputRef = useRef<HTMLInputElement>(null);
   const hubFolderInputRef = useRef<HTMLInputElement>(null);
+  const hubReplaceInputRef = useRef<HTMLInputElement>(null);
+  const [hubReplaceTarget, setHubReplaceTarget] = useState<{ areaId: string; photoId: string } | null>(null);
 
   // Load all reports from IndexedDB
   const loadReports = useCallback(async () => {
@@ -514,6 +518,72 @@ const InspectNowWorkspace: React.FC = () => {
       await handleHubFiles(files);
     } catch (err) {
       console.error('Error saving multi-shot photos from hub:', err);
+    }
+  };
+
+  const handleHubDeletePhoto = (areaId: string, photoId: string) => {
+    if (isLocked) return;
+    if (!confirm('Delete this inspection photo?')) return;
+    const updatedAreas = report.areas.map((a) =>
+      a.id === areaId ? { ...a, photos: (a.photos || []).filter((p) => p.id !== photoId) } : a
+    );
+    setReport({ ...report, areas: updatedAreas });
+  };
+
+  const handleHubUpdatePhotoCaption = (areaId: string, photoId: string, caption: string) => {
+    if (isLocked) return;
+    const updatedAreas = report.areas.map((a) =>
+      a.id === areaId
+        ? {
+            ...a,
+            photos: (a.photos || []).map((p) => (p.id === photoId ? { ...p, caption } : p))
+          }
+        : a
+    );
+    setReport({ ...report, areas: updatedAreas });
+  };
+
+  const triggerHubReplacePhoto = (areaId: string, photoId: string) => {
+    if (isLocked || hubIsCompressing) return;
+    setHubReplaceTarget({ areaId, photoId });
+    hubReplaceInputRef.current?.click();
+  };
+
+  const handleHubReplaceFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const target = hubReplaceTarget;
+    if (e.target) e.target.value = '';
+    if (!file || !target || isLocked) {
+      setHubReplaceTarget(null);
+      return;
+    }
+
+    setHubIsCompressing(true);
+    setHubProgress({ current: 0, total: 1 });
+    try {
+      const replacement = await compressAndUploadPhoto(file, { reportId: report.id });
+      setHubProgress({ current: 1, total: 1 });
+      const updatedAreas = report.areas.map((a) =>
+        a.id === target.areaId
+          ? {
+              ...a,
+              photos: (a.photos || []).map((p) =>
+                p.id === target.photoId
+                  ? { ...replacement, id: p.id, caption: p.caption }
+                  : p
+              )
+            }
+          : a
+      );
+      setReport({ ...report, areas: updatedAreas });
+    } catch (err) {
+      console.error('Hub photo replacement error:', err);
+      const msg = err instanceof Error ? err.message : 'Please try again.';
+      alert(`Error replacing photo: ${msg}`);
+    } finally {
+      setHubIsCompressing(false);
+      setHubProgress(null);
+      setHubReplaceTarget(null);
     }
   };
 
@@ -1365,6 +1435,13 @@ const InspectNowWorkspace: React.FC = () => {
                     onChange={(e) => e.target.files && handleHubFiles(Array.from(e.target.files))}
                     className="hidden"
                   />
+                  <input
+                    ref={hubReplaceInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleHubReplaceFileChange}
+                    className="hidden"
+                  />
 
                   {/* 3 Prominent Action Buttons & Drag/Drop Zone */}
                   {isLocked ? (
@@ -1550,6 +1627,26 @@ const InspectNowWorkspace: React.FC = () => {
                                     alt={photo.caption || 'Evidence'}
                                     className="photo-thumb"
                                   />
+                                  {!isLocked && (
+                                    <div className="photo-overlay-actions">
+                                      <button
+                                        type="button"
+                                        onClick={() => triggerHubReplacePhoto(area.id, photo.id)}
+                                        title="Change / replace this photo"
+                                        className="btn-icon-blur"
+                                      >
+                                        <RefreshCw size={13} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleHubDeletePhoto(area.id, photo.id)}
+                                        title="Delete photo"
+                                        className="btn-icon-blur text-danger"
+                                      >
+                                        <Trash2 size={13} />
+                                      </button>
+                                    </div>
+                                  )}
                                   <div className="photo-size-tag">
                                     <span>{formatBytes(photo.compressedSize)}</span>
                                     <span className="text-emerald-400 ml-1 font-bold">
@@ -1566,9 +1663,16 @@ const InspectNowWorkspace: React.FC = () => {
                                   </div>
                                 </div>
                                 <div className="photo-card-body">
-                                  <p className="text-xs text-slate-200 font-medium">
-                                    {photo.caption || 'No caption provided'}
-                                  </p>
+                                  <input
+                                    type="text"
+                                    disabled={isLocked}
+                                    value={photo.caption}
+                                    onChange={(e) =>
+                                      handleHubUpdatePhotoCaption(area.id, photo.id, e.target.value)
+                                    }
+                                    placeholder={isLocked ? 'No caption provided' : 'Add photo caption...'}
+                                    className="photo-caption-input"
+                                  />
                                   <div className="photo-meta-row mt-xs">
                                     <span>
                                       {photo.width}×{photo.height}px
