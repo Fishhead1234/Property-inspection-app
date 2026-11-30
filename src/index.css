@@ -4095,3 +4095,53 @@ textarea:focus {
   accent-color: #f59e0b;
   cursor: pointer;
 }
+
+
+/* Scrollable Mobile-Friendly Template Modal */
+.template-modal-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.template-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 1rem 1.25rem;
+}
+
+.template-modal-footer {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.85rem 1.25rem;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+@media (max-width: 640px) {
+  .modal-container,
+  .modal-container.modal-lg {
+    max-height: 92dvh;
+    height: auto;
+  }
+
+  .template-modal-body {
+    padding: 0.85rem;
+  }
+
+  .template-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .template-choice-card {
+    padding: 0.55rem 0.65rem;
+  }
+}

@@ -741,96 +741,97 @@ export const DashboardView: React.FC<Props> = ({
               </button>
             </div>
 
-            <form onSubmit={handleTemplateSubmit} className="p-md space-y-md">
-              {/* Template Size Cards Grid */}
-              <div>
-                <label className="input-label mb-xs">1. Select Property Size Template</label>
-                <div className="template-cards-grid">
-                  {PROPERTY_TEMPLATES.map((tmpl) => (
-                    <button
-                      key={tmpl.bedrooms}
-                      type="button"
-                      onClick={() => setSelectedTemplateBeds(tmpl.bedrooms)}
-                      className={`template-choice-card ${
-                        selectedTemplateBeds === tmpl.bedrooms ? 'active' : ''
-                      }`}
+            <form onSubmit={handleTemplateSubmit} className="template-modal-form">
+              <div className="template-modal-body space-y-md">
+                {/* Template Size Cards Grid */}
+                <div>
+                  <label className="input-label mb-xs">1. Select Property Size Template</label>
+                  <div className="template-cards-grid">
+                    {PROPERTY_TEMPLATES.map((tmpl) => (
+                      <button
+                        key={tmpl.bedrooms}
+                        type="button"
+                        onClick={() => setSelectedTemplateBeds(tmpl.bedrooms)}
+                        className={`template-choice-card ${
+                          selectedTemplateBeds === tmpl.bedrooms ? 'active' : ''
+                        }`}
+                      >
+                        <div className="flex-between mb-1">
+                          <span className="font-bold text-sm text-white">{tmpl.shortLabel}</span>
+                          <span className="text-[11px] text-sky-400 font-semibold">
+                            {tmpl.rooms.length} rooms
+                          </span>
+                        </div>
+                        <div className="text-xs font-semibold text-slate-200 text-left">
+                          {tmpl.label}
+                        </div>
+                        <p className="text-[11px] text-muted text-left mt-1 leading-snug">
+                          {tmpl.description}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Property Address & Type */}
+                <div className="form-grid-2">
+                  <div>
+                    <label className="input-label">2. Property Address *</label>
+                    <input
+                      type="text"
+                      required
+                      value={templateAddress}
+                      onChange={(e) => setTemplateAddress(e.target.value)}
+                      placeholder="e.g. 24 Queen Street, Auckland"
+                    />
+                  </div>
+                  <div>
+                    <label className="input-label">3. Inspection Type</label>
+                    <select
+                      value={templateType}
+                      onChange={(e) => {
+                        const nextType = e.target.value as InspectionType;
+                        setTemplateType(nextType);
+                        if (nextType === 'move-out') setTemplateVacant(true);
+                        else if (nextType === 'move-in') setTemplateVacant(false);
+                      }}
                     >
-                      <div className="flex-between mb-1">
-                        <span className="font-bold text-sm text-white">{tmpl.shortLabel}</span>
-                        <span className="text-[11px] text-sky-400 font-semibold">
-                          {tmpl.rooms.length} rooms
-                        </span>
-                      </div>
-                      <div className="text-xs font-semibold text-slate-200 text-left">
-                        {tmpl.label}
-                      </div>
-                      <p className="text-[11px] text-muted text-left mt-1 leading-snug">
-                        {tmpl.description}
-                      </p>
-                    </button>
-                  ))}
+                      <option value="routine">Routine Periodic Inspection</option>
+                      <option value="move-in">Move-in Condition Report</option>
+                      <option value="move-out">Move-out / Bond Inspection</option>
+                      <option value="pre-purchase">Pre-Purchase Condition Check</option>
+                      <option value="open-home">Open Home / Visitor Sign-In</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* For Sale & Vacant (For Lease) Checkboxes */}
+                <div className="form-grid-2">
+                  <label className="for-sale-checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={templateForSale}
+                      onChange={(e) => setTemplateForSale(e.target.checked)}
+                    />
+                    <span>
+                      <strong>For Sale Property</strong>
+                    </span>
+                  </label>
+
+                  <label className="for-sale-checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={templateVacant}
+                      onChange={(e) => setTemplateVacant(e.target.checked)}
+                    />
+                    <span>
+                      <strong>Vacant</strong> (shows &ldquo;For Lease&rdquo;)
+                    </span>
+                  </label>
                 </div>
               </div>
 
-              {/* Property Address & Type */}
-              <div className="form-grid-2">
-                <div>
-                  <label className="input-label">2. Property Address *</label>
-                  <input
-                    type="text"
-                    required
-                    value={templateAddress}
-                    onChange={(e) => setTemplateAddress(e.target.value)}
-                    placeholder="e.g. 24 Queen Street, Auckland"
-                    autoFocus
-                  />
-                </div>
-                <div>
-                  <label className="input-label">3. Inspection Type</label>
-                  <select
-                    value={templateType}
-                    onChange={(e) => {
-                      const nextType = e.target.value as InspectionType;
-                      setTemplateType(nextType);
-                      if (nextType === 'move-out') setTemplateVacant(true);
-                      else if (nextType === 'move-in') setTemplateVacant(false);
-                    }}
-                  >
-                    <option value="routine">Routine Periodic Inspection</option>
-                    <option value="move-in">Move-in Condition Report</option>
-                    <option value="move-out">Move-out / Bond Inspection</option>
-                    <option value="pre-purchase">Pre-Purchase Condition Check</option>
-                    <option value="open-home">Open Home / Visitor Sign-In</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* For Sale & Vacant (For Lease) Checkboxes */}
-              <div className="form-grid-2">
-                <label className="for-sale-checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={templateForSale}
-                    onChange={(e) => setTemplateForSale(e.target.checked)}
-                  />
-                  <span>
-                    <strong>For Sale Property</strong>
-                  </span>
-                </label>
-
-                <label className="for-sale-checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={templateVacant}
-                    onChange={(e) => setTemplateVacant(e.target.checked)}
-                  />
-                  <span>
-                    <strong>Vacant</strong> (shows &ldquo;For Lease&rdquo;)
-                  </span>
-                </label>
-              </div>
-
-              <div className="flex justify-end gap-xs pt-xs">
+              <div className="template-modal-footer">
                 <button
                   type="button"
                   onClick={() => setShowTemplateModal(false)}
