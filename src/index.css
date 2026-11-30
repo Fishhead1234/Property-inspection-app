@@ -4098,16 +4098,28 @@ textarea:focus {
 
 
 /* Scrollable Mobile-Friendly Template Modal */
+.modal-container.template-modal-shell {
+  height: 88dvh;
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal-container.template-modal-shell .modal-header {
+  flex-shrink: 0;
+}
+
 .template-modal-form {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  flex: 1 1 0%;
   min-height: 0;
   overflow: hidden;
 }
 
 .template-modal-body {
-  flex: 1;
+  flex: 1 1 0%;
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -4125,23 +4137,79 @@ textarea:focus {
   background: var(--bg-surface);
 }
 
+.template-choice-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  margin-bottom: 0.2rem;
+}
+
+.template-choice-short {
+  font-size: 0.85rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.template-choice-rooms {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #38bdf8;
+}
+
+.template-choice-title {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  text-align: left;
+}
+
+.template-choice-desc {
+  font-size: 0.68rem;
+  color: #94a3b8;
+  text-align: left;
+  margin: 0.25rem 0 0;
+  line-height: 1.3;
+}
+
+.property-subtext {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.timeline-entry-main > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
 @media (max-width: 640px) {
-  .modal-container,
-  .modal-container.modal-lg {
+  .modal-container.template-modal-shell {
+    height: 92dvh;
     max-height: 92dvh;
-    height: auto;
   }
 
   .template-modal-body {
-    padding: 0.85rem;
+    padding: 0.8rem;
+  }
+
+  .template-modal-footer {
+    padding: 0.75rem 0.85rem;
   }
 
   .template-cards-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.5rem;
+    gap: 0.45rem;
   }
 
   .template-choice-card {
-    padding: 0.55rem 0.65rem;
+    padding: 0.5rem 0.6rem;
+  }
+
+  .template-choice-desc {
+    display: none;
   }
 }

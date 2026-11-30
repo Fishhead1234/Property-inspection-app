@@ -717,7 +717,7 @@ export const DashboardView: React.FC<Props> = ({
       {showTemplateModal && (
         <div className="modal-backdrop" onClick={() => setShowTemplateModal(false)}>
           <div
-            className="modal-container modal-lg"
+            className="modal-container modal-lg template-modal-shell"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
@@ -756,18 +756,14 @@ export const DashboardView: React.FC<Props> = ({
                           selectedTemplateBeds === tmpl.bedrooms ? 'active' : ''
                         }`}
                       >
-                        <div className="flex-between mb-1">
-                          <span className="font-bold text-sm text-white">{tmpl.shortLabel}</span>
-                          <span className="text-[11px] text-sky-400 font-semibold">
+                        <div className="template-choice-top">
+                          <span className="template-choice-short">{tmpl.shortLabel}</span>
+                          <span className="template-choice-rooms">
                             {tmpl.rooms.length} rooms
                           </span>
                         </div>
-                        <div className="text-xs font-semibold text-slate-200 text-left">
-                          {tmpl.label}
-                        </div>
-                        <p className="text-[11px] text-muted text-left mt-1 leading-snug">
-                          {tmpl.description}
-                        </p>
+                        <div className="template-choice-title">{tmpl.label}</div>
+                        <p className="template-choice-desc">{tmpl.description}</p>
                       </button>
                     ))}
                   </div>
