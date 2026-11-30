@@ -1039,7 +1039,13 @@ const InspectNowWorkspace: React.FC = () => {
                             ...report,
                             inspectionType: nextType,
                             reportType: toReportType(nextType),
-                            linkedMoveInId: nextType === 'move-out' ? report.linkedMoveInId : null
+                            linkedMoveInId: nextType === 'move-out' ? report.linkedMoveInId : null,
+                            isVacant:
+                              nextType === 'move-out'
+                                ? true
+                                : nextType === 'move-in'
+                                ? false
+                                : report.isVacant
                           });
                         }}
                       >

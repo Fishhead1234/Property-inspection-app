@@ -311,7 +311,7 @@ export function createReportFromTemplate(options: CreateReportOptions = {}): Ins
     propertyAddress: options.propertyAddress || '',
     bedrooms,
     isForSale: Boolean(options.isForSale),
-    isVacant: Boolean(options.isVacant),
+    isVacant: options.isVacant !== undefined ? Boolean(options.isVacant) : inspectionType === 'move-out',
     inspectionDate: dateStr,
     inspectionType,
     reportType: toReportType(inspectionType),

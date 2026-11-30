@@ -181,7 +181,10 @@ export const DashboardView: React.FC<Props> = ({
       );
 
       const groupIsForSale = sortedTimeline.some((r) => Boolean(r.isForSale));
-      const groupIsVacant = Boolean(latest.isVacant);
+      const groupIsVacant =
+        Boolean(latest.isVacant) ||
+        latest.inspectionType === 'move-out' ||
+        latest.reportType === 'move_out';
 
       groups.push({
         key,
@@ -786,7 +789,12 @@ export const DashboardView: React.FC<Props> = ({
                   <label className="input-label">3. Inspection Type</label>
                   <select
                     value={templateType}
-                    onChange={(e) => setTemplateType(e.target.value as InspectionType)}
+                    onChange={(e) => {
+                      const nextType = e.target.value as InspectionType;
+                      setTemplateType(nextType);
+                      if (nextType === 'move-out') setTemplateVacant(true);
+                      else if (nextType === 'move-in') setTemplateVacant(false);
+                    }}
                   >
                     <option value="routine">Routine Periodic Inspection</option>
                     <option value="move-in">Move-in Condition Report</option>
