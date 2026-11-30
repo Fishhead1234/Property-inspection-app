@@ -2,7 +2,9 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { toReportType, type InspectionReport, type InspectionArea, type InspectionType } from './types/inspection';
 import {
   createDefaultNewReport,
-  createSampleDemoReport,
+  createReportFromTemplate,
+  buildAreasForBedrooms,
+  PROPERTY_TEMPLATES,
   saveReport,
   getAllReports,
   deleteReport
@@ -148,9 +150,15 @@ const InspectNowWorkspace: React.FC = () => {
     return () => unsubscribe();
   }, [handleSyncCloud]);
 
-  // Auto-save whenever active report changes (while in editor mode)
+  // Auto-save whenever active report changes (ONLY once propertyAddress is filled in)
   useEffect(() => {
     if (currentView !== 'editor' || !report || !report.id) return;
+
+    if (!report.propertyAddress || !report.propertyAddress.trim()) {
+      setSaveStatus('Enter address to save');
+      return;
+    }
+
     const timer = setTimeout(() => {
       saveReport(report)
         .then(() => {
@@ -177,45 +185,74 @@ const InspectNowWorkspace: React.FC = () => {
 
   const handleStartNew = async () => {
     const fresh = createDefaultNewReport();
-    await saveReport(fresh);
-    if (isSupabaseConfigured()) {
-      syncReportToCloud(fresh, currentUser).catch(() => {});
-    }
+    // Do not save yet until propertyAddress is entered
     setReport(fresh);
-    await loadReports();
+    setSaveStatus('Enter address to save');
     setActiveTab('details');
     setCurrentView('editor');
   };
 
   const handleStartNewOpenHome = async () => {
-    const fresh = createDefaultNewReport();
-    fresh.title = 'Open Home Visitor Sign-In';
-    fresh.inspectionType = 'open-home';
-    fresh.reportType = 'open_home';
-    await saveReport(fresh);
-    if (isSupabaseConfigured()) {
-      syncReportToCloud(fresh, currentUser).catch(() => {});
+    const fresh = createReportFromTemplate({
+      bedrooms: 3,
+      inspectionType: 'open-home',
+      isForSale: true
+    });
+    // Do not save yet until propertyAddress is entered
+    setReport(fresh);
+    setSaveStatus('Enter address to save');
+    setActiveTab('details');
+    setCurrentView('editor');
+  };
+
+  const handleStartFromTemplate = async (options: {
+    bedrooms: number;
+    propertyAddress: string;
+    inspectionType: InspectionType;
+    isForSale: boolean;
+  }) => {
+    const fresh = createReportFromTemplate(options);
+    if (fresh.propertyAddress.trim()) {
+      await saveReport(fresh);
+      if (isSupabaseConfigured()) {
+        syncReportToCloud(fresh, currentUser).catch(() => {});
+      }
+      await loadReports();
+    } else {
+      setSaveStatus('Enter address to save');
     }
     setReport(fresh);
-    await loadReports();
+    setActiveTab('details');
+    setCurrentView('editor');
+  };
+
+  const handleAddInspectionForProperty = async (baseReport: InspectionReport) => {
+    const fresh = createReportFromTemplate({
+      bedrooms: baseReport.bedrooms ?? 2,
+      inspectionType: 'routine',
+      isForSale: Boolean(baseReport.isForSale),
+      propertyAddress: baseReport.propertyAddress,
+      tenantName: baseReport.tenantName,
+      landlordName: baseReport.landlordName,
+      inspectorName: baseReport.inspectorName,
+      inspectorCompany: baseReport.inspectorCompany,
+      inspectorEmail: baseReport.inspectorEmail,
+      inspectorPhone: baseReport.inspectorPhone
+    });
+    if (fresh.propertyAddress.trim()) {
+      await saveReport(fresh);
+      if (isSupabaseConfigured()) {
+        syncReportToCloud(fresh, currentUser).catch(() => {});
+      }
+      await loadReports();
+    }
+    setReport(fresh);
     setActiveTab('details');
     setCurrentView('editor');
   };
 
   const handleOpenReport = (selected: InspectionReport) => {
     setReport(selected);
-    setActiveTab('details');
-    setCurrentView('editor');
-  };
-
-  const handleLoadDemo = async () => {
-    const demo = createSampleDemoReport();
-    await saveReport(demo);
-    if (isSupabaseConfigured()) {
-      syncReportToCloud(demo, currentUser).catch(() => {});
-    }
-    setReport(demo);
-    await loadReports();
     setActiveTab('details');
     setCurrentView('editor');
   };
@@ -437,9 +474,19 @@ const InspectNowWorkspace: React.FC = () => {
 
   const handleBackToDashboard = async () => {
     if (report && report.id) {
-      await saveReport(report);
-      if (isSupabaseConfigured()) {
-        await syncReportToCloud(report, currentUser).catch(() => {});
+      if (!report.propertyAddress || !report.propertyAddress.trim()) {
+        const leaveWithoutSaving = confirm(
+          'Property Address is required to save this property. Leave without saving this draft?'
+        );
+        if (!leaveWithoutSaving) {
+          setActiveTab('details');
+          return;
+        }
+      } else {
+        await saveReport(report);
+        if (isSupabaseConfigured()) {
+          await syncReportToCloud(report, currentUser).catch(() => {});
+        }
       }
     }
     await loadReports();
@@ -821,8 +868,9 @@ const InspectNowWorkspace: React.FC = () => {
             isSyncing={isSyncingCloud}
             onStartNew={handleStartNew}
             onStartNewOpenHome={handleStartNewOpenHome}
+            onStartFromTemplate={handleStartFromTemplate}
+            onAddInspectionForProperty={handleAddInspectionForProperty}
             onOpenReport={handleOpenReport}
-            onLoadDemo={handleLoadDemo}
             onDeleteReport={handleDeleteReport}
             onDuplicateReport={handleDuplicateReport}
             onPreviewReport={handlePreviewReport}
@@ -971,6 +1019,11 @@ const InspectNowWorkspace: React.FC = () => {
                         placeholder="e.g. 142 Oceanview Parade, Apt 4B, Sydney"
                         required
                       />
+                      {!report.propertyAddress.trim() && (
+                        <p className="text-[11px] text-amber-400 mt-1">
+                          Required — this property will not be saved until an address is entered.
+                        </p>
+                      )}
                     </div>
 
                     <div>
@@ -994,6 +1047,48 @@ const InspectNowWorkspace: React.FC = () => {
                         <option value="pre-purchase">Pre-Purchase Condition Check</option>
                         <option value="open-home">Open Home / Visitor Sign-In</option>
                       </select>
+                    </div>
+                  </div>
+
+                  {/* Bedrooms Template Selector + For Sale Tick Box */}
+                  <div className="form-grid-2 mb-md">
+                    <div>
+                      <label className="input-label">Number of Bedrooms (Room Template)</label>
+                      <select
+                        disabled={isLocked}
+                        value={report.bedrooms ?? 2}
+                        onChange={(e) => {
+                          const nextBeds = Number(e.target.value);
+                          const hasPhotos = report.areas.some(
+                            (a) => (a.photos?.length || 0) > 0 || a.items.some((i) => Boolean(i.photo))
+                          );
+                          setReport({
+                            ...report,
+                            bedrooms: nextBeds,
+                            areas: !hasPhotos ? buildAreasForBedrooms(nextBeds) : report.areas
+                          });
+                        }}
+                      >
+                        {PROPERTY_TEMPLATES.map((tmpl) => (
+                          <option key={tmpl.bedrooms} value={tmpl.bedrooms}>
+                            {tmpl.label} ({tmpl.rooms.length} rooms)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-end">
+                      <label className="for-sale-checkbox-row w-full">
+                        <input
+                          type="checkbox"
+                          disabled={isLocked}
+                          checked={Boolean(report.isForSale)}
+                          onChange={(e) => setReport({ ...report, isForSale: e.target.checked })}
+                        />
+                        <span>
+                          <strong>Property is For Sale</strong> (untick for For Lease)
+                        </span>
+                      </label>
                     </div>
                   </div>
 

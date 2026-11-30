@@ -1,5 +1,10 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { InspectionReport, InspectionArea } from '../types/inspection';
+import {
+  toReportType,
+  type InspectionReport,
+  type InspectionArea,
+  type InspectionType
+} from '../types/inspection';
 
 interface InspectionDB extends DBSchema {
   reports: {
@@ -26,86 +31,306 @@ function getDB(): Promise<IDBPDatabase<InspectionDB>> {
   return dbPromise;
 }
 
-export const STANDARD_ROOM_TEMPLATES: Array<{ name: string; items: string[] }> = [
-  {
-    name: 'Entrance & Hallway',
-    items: ['Front Door, Locks & Keys', 'Flooring / Doormat', 'Walls & Skirting', 'Light Fitting & Switches']
-  },
-  {
-    name: 'Living & Dining Room',
-    items: ['Walls & Baseboards', 'Ceiling & Light Fittings', 'Windows & Blinds/Curtains', 'Power Outlets & Air Conditioning', 'Flooring / Carpet']
-  },
-  {
-    name: 'Kitchen & Pantry',
-    items: ['Oven, Cooktop & Grill', 'Rangehood & Filters', 'Benchtop & Splashback', 'Sink, Taps & Drainage', 'Cupboards, Drawers & Pantry', 'Dishwasher Interior']
-  },
-  {
-    name: 'Master Bedroom',
-    items: ['Door & Hardware', 'Built-in Wardrobe & Shelving', 'Windows & Window Coverings', 'Walls, Ceiling & Outlets', 'Carpet / Timber Floor']
-  },
-  {
-    name: 'Bedroom 2',
+export interface RoomTemplateDef {
+  name: string;
+  items: string[];
+}
+
+export interface PropertyTemplateOption {
+  bedrooms: number; // 0 = Studio, 1..6 = Bedrooms
+  label: string;
+  shortLabel: string;
+  description: string;
+  rooms: RoomTemplateDef[];
+}
+
+const ENTRANCE_ROOM: RoomTemplateDef = {
+  name: 'Entrance & Hallway',
+  items: ['Front Door, Locks & Keys', 'Flooring / Doormat', 'Walls & Skirting', 'Light Fitting & Switches']
+};
+
+const LIVING_DINING_ROOM: RoomTemplateDef = {
+  name: 'Living & Dining Room',
+  items: ['Walls & Baseboards', 'Ceiling & Light Fittings', 'Windows & Blinds/Curtains', 'Power Outlets & Air Conditioning', 'Flooring / Carpet']
+};
+
+const SECOND_LIVING_ROOM: RoomTemplateDef = {
+  name: 'Second Living / Rumpus Room',
+  items: ['Walls & Skirting', 'Ceiling & Lighting', 'Windows & Coverings', 'Flooring / Carpet', 'Power Outlets']
+};
+
+const KITCHEN_ROOM: RoomTemplateDef = {
+  name: 'Kitchen & Pantry',
+  items: ['Oven, Cooktop & Grill', 'Rangehood & Filters', 'Benchtop & Splashback', 'Sink, Taps & Drainage', 'Cupboards, Drawers & Pantry', 'Dishwasher Interior']
+};
+
+const STUDIO_LIVING_SLEEPING: RoomTemplateDef = {
+  name: 'Open-Plan Living & Sleeping Area',
+  items: ['Walls & Skirting', 'Ceiling & Light Fittings', 'Windows & Blinds/Curtains', 'Built-in Wardrobe / Storage', 'Power Outlets & Heat Pump/AC', 'Flooring / Carpet']
+};
+
+const KITCHENETTE_ROOM: RoomTemplateDef = {
+  name: 'Kitchenette / Kitchen',
+  items: ['Cooktop / Oven / Microwave', 'Rangehood & Filters', 'Benchtop & Splashback', 'Sink, Taps & Drainage', 'Cupboards & Drawers']
+};
+
+const MASTER_BEDROOM: RoomTemplateDef = {
+  name: 'Master Bedroom',
+  items: ['Door & Hardware', 'Built-in Wardrobe & Shelving', 'Windows & Window Coverings', 'Walls, Ceiling & Outlets', 'Carpet / Timber Floor']
+};
+
+function makeBedroom(num: number): RoomTemplateDef {
+  return {
+    name: `Bedroom ${num}`,
     items: ['Door & Handle', 'Wardrobe & Mirrors', 'Window & Flyscreens', 'Walls, Ceiling & Floor']
+  };
+}
+
+const MAIN_BATHROOM: RoomTemplateDef = {
+  name: 'Main Bathroom & Toilet',
+  items: ['Vanity, Basin & Mirror', 'Shower Recess, Screen & Rose', 'Bathtub & Sealant', 'Toilet Pan, Seat & Cistern', 'Exhaust Fan & Towel Rails']
+};
+
+const ENSUITE_BATHROOM: RoomTemplateDef = {
+  name: 'Master Ensuite',
+  items: ['Vanity, Basin & Mirror', 'Shower Recess & Glass Screen', 'Toilet Pan & Cistern', 'Exhaust Fan & Heated Towel Rail', 'Floor Tiles & Grouting']
+};
+
+const THIRD_BATHROOM: RoomTemplateDef = {
+  name: 'Bathroom 3 / Guest Bath',
+  items: ['Vanity, Basin & Mirror', 'Shower / Tub & Tapware', 'Toilet Pan & Seat', 'Exhaust Fan & Flooring']
+};
+
+const LAUNDRY_ROOM: RoomTemplateDef = {
+  name: 'Laundry Area',
+  items: ['Laundry Tub & Tapware', 'Washing Machine Connections', 'Floor Tiling & Waste Drain', 'Dryer Exhaust Space']
+};
+
+const BALCONY_YARD_ROOM: RoomTemplateDef = {
+  name: 'Balcony / Patio / Yard',
+  items: ['Balcony Tiles / Decking / Lawn', 'Balustrade, Railings & Fencing', 'Sliding Doors & Flyscreens', 'External Lighting & Tap']
+};
+
+const GARAGE_PARKING_ROOM: RoomTemplateDef = {
+  name: 'Garage & Parking',
+  items: ['Garage Roller Door & Remote', 'Floor / Oil Stains Check', 'Light & Power Point', 'Storage Area']
+};
+
+export const PROPERTY_TEMPLATES: PropertyTemplateOption[] = [
+  {
+    bedrooms: 0,
+    label: 'Studio Apartment',
+    shortLabel: 'Studio',
+    description: 'Open-plan studio with kitchenette, bathroom, laundry & balcony',
+    rooms: [
+      ENTRANCE_ROOM,
+      STUDIO_LIVING_SLEEPING,
+      KITCHENETTE_ROOM,
+      MAIN_BATHROOM,
+      LAUNDRY_ROOM,
+      BALCONY_YARD_ROOM
+    ]
   },
   {
-    name: 'Main Bathroom & Toilet',
-    items: ['Vanity, Basin & Mirror', 'Shower Recess, Screen & Rose', 'Bathtub & Sealant', 'Toilet Pan, Seat & Cistern', 'Exhaust Fan & Towel Rails']
+    bedrooms: 1,
+    label: '1-Bedroom Apartment / Unit',
+    shortLabel: '1 Bed',
+    description: '1 bedroom, living/dining, kitchen, bathroom, laundry & balcony/parking',
+    rooms: [
+      ENTRANCE_ROOM,
+      LIVING_DINING_ROOM,
+      KITCHEN_ROOM,
+      MASTER_BEDROOM,
+      MAIN_BATHROOM,
+      LAUNDRY_ROOM,
+      BALCONY_YARD_ROOM
+    ]
   },
   {
-    name: 'Laundry Area',
-    items: ['Laundry Tub & Tapware', 'Washing Machine Connections', 'Floor Tiling & Waste Drain', 'Dryer Exhaust Space']
+    bedrooms: 2,
+    label: '2-Bedroom Home / Unit',
+    shortLabel: '2 Bed',
+    description: '2 bedrooms, living/dining, kitchen, bathroom, laundry, outdoor & parking',
+    rooms: [
+      ENTRANCE_ROOM,
+      LIVING_DINING_ROOM,
+      KITCHEN_ROOM,
+      MASTER_BEDROOM,
+      makeBedroom(2),
+      MAIN_BATHROOM,
+      LAUNDRY_ROOM,
+      BALCONY_YARD_ROOM,
+      GARAGE_PARKING_ROOM
+    ]
   },
   {
-    name: 'Balcony / Patio / Yard',
-    items: ['Balcony Tiles / Decking', 'Balustrade & Railings', 'Sliding Doors & Flyscreens', 'External Lighting & Tap']
+    bedrooms: 3,
+    label: '3-Bedroom House',
+    shortLabel: '3 Bed',
+    description: '3 bedrooms, master ensuite, main bathroom, kitchen, living, yard & garage',
+    rooms: [
+      ENTRANCE_ROOM,
+      LIVING_DINING_ROOM,
+      KITCHEN_ROOM,
+      MASTER_BEDROOM,
+      ENSUITE_BATHROOM,
+      makeBedroom(2),
+      makeBedroom(3),
+      MAIN_BATHROOM,
+      LAUNDRY_ROOM,
+      BALCONY_YARD_ROOM,
+      GARAGE_PARKING_ROOM
+    ]
   },
   {
-    name: 'Garage & Parking',
-    items: ['Garage Roller Door & Remote', 'Floor / Oil Stains Check', 'Light & Power Point', 'Storage Area']
+    bedrooms: 4,
+    label: '4-Bedroom Family House',
+    shortLabel: '4 Bed',
+    description: '4 bedrooms, ensuite, main bath, living/dining, kitchen, laundry, yard & garage',
+    rooms: [
+      ENTRANCE_ROOM,
+      LIVING_DINING_ROOM,
+      KITCHEN_ROOM,
+      MASTER_BEDROOM,
+      ENSUITE_BATHROOM,
+      makeBedroom(2),
+      makeBedroom(3),
+      makeBedroom(4),
+      MAIN_BATHROOM,
+      LAUNDRY_ROOM,
+      BALCONY_YARD_ROOM,
+      GARAGE_PARKING_ROOM
+    ]
+  },
+  {
+    bedrooms: 5,
+    label: '5-Bedroom Large House',
+    shortLabel: '5 Bed',
+    description: '5 bedrooms, 2 living areas, ensuite, main bath, kitchen, laundry, yard & garage',
+    rooms: [
+      ENTRANCE_ROOM,
+      LIVING_DINING_ROOM,
+      SECOND_LIVING_ROOM,
+      KITCHEN_ROOM,
+      MASTER_BEDROOM,
+      ENSUITE_BATHROOM,
+      makeBedroom(2),
+      makeBedroom(3),
+      makeBedroom(4),
+      makeBedroom(5),
+      MAIN_BATHROOM,
+      LAUNDRY_ROOM,
+      BALCONY_YARD_ROOM,
+      GARAGE_PARKING_ROOM
+    ]
+  },
+  {
+    bedrooms: 6,
+    label: '6-Bedroom Executive House',
+    shortLabel: '6 Bed',
+    description: '6 bedrooms, 2 living areas, 3 bathrooms, kitchen, laundry, yard & double garage',
+    rooms: [
+      ENTRANCE_ROOM,
+      LIVING_DINING_ROOM,
+      SECOND_LIVING_ROOM,
+      KITCHEN_ROOM,
+      MASTER_BEDROOM,
+      ENSUITE_BATHROOM,
+      makeBedroom(2),
+      makeBedroom(3),
+      makeBedroom(4),
+      makeBedroom(5),
+      makeBedroom(6),
+      MAIN_BATHROOM,
+      THIRD_BATHROOM,
+      LAUNDRY_ROOM,
+      BALCONY_YARD_ROOM,
+      GARAGE_PARKING_ROOM
+    ]
   }
 ];
 
-export function createDefaultNewReport(): InspectionReport {
-  const now = new Date();
-  const dateStr = now.toISOString().split('T')[0];
+export function formatBedroomLabel(bedrooms?: number): string {
+  if (bedrooms === undefined || bedrooms === null) return '2 Bed';
+  if (bedrooms === 0) return 'Studio';
+  return `${bedrooms} Bed`;
+}
 
-  const defaultAreas: InspectionArea[] = STANDARD_ROOM_TEMPLATES.map((tmpl, idx) => ({
+export function buildAreasForBedrooms(bedrooms: number): InspectionArea[] {
+  const clamped = Math.max(0, Math.min(6, Math.round(bedrooms)));
+  const template =
+    PROPERTY_TEMPLATES.find((t) => t.bedrooms === clamped) || PROPERTY_TEMPLATES[2];
+
+  return template.rooms.map((tmpl, idx) => ({
     id: 'area_' + (idx + 1) + '_' + Math.random().toString(36).substring(2, 6),
     name: tmpl.name,
     overallCondition: 'clean',
     notes: '',
     items: tmpl.items.map((itemName, itemIdx) => ({
-      id: 'item_' + (idx + 1) + '_' + (itemIdx + 1),
+      id: 'item_' + (idx + 1) + '_' + (itemIdx + 1) + '_' + Math.random().toString(36).substring(2, 4),
       name: itemName,
       condition: 'clean',
       comment: ''
     })),
     photos: []
   }));
+}
+
+export interface CreateReportOptions {
+  bedrooms?: number;
+  inspectionType?: InspectionType;
+  isForSale?: boolean;
+  propertyAddress?: string;
+  tenantName?: string;
+  landlordName?: string;
+  inspectorName?: string;
+  inspectorCompany?: string;
+  inspectorEmail?: string;
+  inspectorPhone?: string;
+  linkedMoveInId?: string | null;
+}
+
+export function createReportFromTemplate(options: CreateReportOptions = {}): InspectionReport {
+  const now = new Date();
+  const dateStr = now.toISOString().split('T')[0];
+  const bedrooms = options.bedrooms ?? 2;
+  const inspectionType: InspectionType = options.inspectionType || 'routine';
+
+  const titleByType: Record<InspectionType, string> = {
+    'move-in': 'Move-In Condition Report',
+    'move-out': 'Move-Out Condition Report',
+    routine: 'Routine Inspection Report',
+    'pre-purchase': 'Pre-Purchase Inspection Report',
+    'open-home': 'Open Home Visitor Sign-In'
+  };
 
   return {
     id: 'rep_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
-    title: 'Routine Inspection Report',
-    propertyAddress: '',
+    title: titleByType[inspectionType],
+    propertyAddress: options.propertyAddress || '',
+    bedrooms,
+    isForSale: Boolean(options.isForSale),
     inspectionDate: dateStr,
-    inspectionType: 'routine',
-    reportType: 'routine',
-    linkedMoveInId: null,
+    inspectionType,
+    reportType: toReportType(inspectionType),
+    linkedMoveInId: options.linkedMoveInId ?? null,
     landlordSignatureUrl: null,
     tenantSignatureUrl: null,
     signedAt: null,
     isLocked: false,
-    inspectorName: 'Alex Mercer',
-    inspectorCompany: 'Apex Property Management',
-    inspectorEmail: 'alex.mercer@apexpm.com',
-    inspectorPhone: '+1 (555) 234-8901',
-    tenantName: '',
-    landlordName: '',
+    propertyPackUrl: null,
+    propertyPackFiles: [],
+    inspectorName: options.inspectorName ?? 'Alex Mercer',
+    inspectorCompany: options.inspectorCompany ?? 'Apex Property Management',
+    inspectorEmail: options.inspectorEmail ?? 'alex.mercer@apexpm.com',
+    inspectorPhone: options.inspectorPhone ?? '+1 (555) 234-8901',
+    tenantName: options.tenantName ?? '',
+    landlordName: options.landlordName ?? '',
     generalSummary: '',
-    areas: defaultAreas,
+    areas: buildAreasForBedrooms(bedrooms),
     signatures: {
       inspector: {
-        name: 'Alex Mercer',
+        name: options.inspectorName ?? 'Alex Mercer',
         signatureData: '',
         date: dateStr
       }
@@ -120,94 +345,8 @@ export function createDefaultNewReport(): InspectionReport {
   };
 }
 
-/**
- * Creates a demo sample inspection report with realistic test photos so the user can immediately
- * preview the A4 PDF without having to take 20 photos first.
- */
-export function createSampleDemoReport(): InspectionReport {
-  const report = createDefaultNewReport();
-  report.title = 'Move-In Condition Report';
-  report.inspectionType = 'move-in';
-  report.propertyAddress = '74 Grandview Terrace, Sydney NSW 2000';
-  report.inspectorName = 'Marcus Vance';
-  report.inspectorCompany = 'Vance & Co. Property Care';
-  report.tenantName = 'Elena Rostova';
-  report.landlordName = 'Blue Harbor Assets Ltd';
-  report.generalSummary = 'Move-in inspection conducted prior to tenancy commencement. All fixtures clean and operational. Key handover completed in full.';
-
-  // Sample SVG placeholder images representing clean inspection photos
-  const createSamplePhoto = (label: string, color: string, subtext: string) => {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
-      <defs>
-        <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="${color}"/>
-          <stop offset="100%" stop-color="#0F172A"/>
-        </linearGradient>
-      </defs>
-      <rect width="800" height="600" fill="url(#g)"/>
-      <rect x="30" y="30" width="740" height="540" fill="none" stroke="rgba(255,255,255,0.2)" stroke-width="2" rx="12"/>
-      <circle cx="400" cy="240" r="60" fill="rgba(255,255,255,0.15)"/>
-      <path d="M380 240 L400 215 L420 240 M400 215 L400 270" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
-      <text x="400" y="350" font-family="system-ui, sans-serif" font-size="28" font-weight="bold" fill="#FFFFFF" text-anchor="middle">${label}</text>
-      <text x="400" y="390" font-family="system-ui, sans-serif" font-size="18" fill="rgba(255,255,255,0.8)" text-anchor="middle">${subtext}</text>
-      <text x="400" y="440" font-family="system-ui, sans-serif" font-size="14" fill="#38BDF8" text-anchor="middle">Compressed: 182 KB (Original: 6.8 MB - 97.3% saved)</text>
-    </svg>`;
-    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-  };
-
-  // Attach sample photos to kitchen and living room
-  if (report.areas[0]) {
-    report.areas[0].photos.push({
-      id: 'photo_demo_1',
-      dataUrl: createSamplePhoto('Main Entrance & Key Lockbox', '#1E3A8A', 'Key lock tested and working smoothly'),
-      caption: 'Front security door and electronic keypad verified operational',
-      originalSize: 7200000,
-      compressedSize: 195000,
-      width: 1600,
-      height: 1200,
-      takenAt: new Date().toISOString()
-    });
-  }
-
-  if (report.areas[1]) {
-    report.areas[1].photos.push({
-      id: 'photo_demo_2',
-      dataUrl: createSamplePhoto('Living Area Overview', '#065F46', 'Hardwood floor pristine condition'),
-      caption: 'Living room timber flooring clean, no scratches or indentations',
-      originalSize: 8400000,
-      compressedSize: 215000,
-      width: 1600,
-      height: 1200,
-      takenAt: new Date().toISOString()
-    });
-  }
-
-  if (report.areas[2]) {
-    report.areas[2].photos.push(
-      {
-        id: 'photo_demo_3',
-        dataUrl: createSamplePhoto('Cooktop & Rangehood', '#831843', 'Stainless steel surfaces sanitized'),
-        caption: 'Induction cooktop clean with zero glass chips, rangehood lights operational',
-        originalSize: 6900000,
-        compressedSize: 188000,
-        width: 1600,
-        height: 1200,
-        takenAt: new Date().toISOString()
-      },
-      {
-        id: 'photo_demo_4',
-        dataUrl: createSamplePhoto('Under-Sink Plumbing Check', '#312E81', 'Dry, zero moisture or leaks detected'),
-        caption: 'Under-sink waste pipes dry, water shut-off valves inspected',
-        originalSize: 7600000,
-        compressedSize: 202000,
-        width: 1600,
-        height: 1200,
-        takenAt: new Date().toISOString()
-      }
-    );
-  }
-
-  return report;
+export function createDefaultNewReport(): InspectionReport {
+  return createReportFromTemplate({ bedrooms: 2, inspectionType: 'routine' });
 }
 
 export async function saveReport(report: InspectionReport): Promise<void> {
