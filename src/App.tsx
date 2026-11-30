@@ -210,6 +210,7 @@ const InspectNowWorkspace: React.FC = () => {
     propertyAddress: string;
     inspectionType: InspectionType;
     isForSale: boolean;
+    isVacant: boolean;
   }) => {
     const fresh = createReportFromTemplate(options);
     if (fresh.propertyAddress.trim()) {
@@ -231,6 +232,7 @@ const InspectNowWorkspace: React.FC = () => {
       bedrooms: baseReport.bedrooms ?? 2,
       inspectionType: 'routine',
       isForSale: Boolean(baseReport.isForSale),
+      isVacant: Boolean(baseReport.isVacant),
       propertyAddress: baseReport.propertyAddress,
       tenantName: baseReport.tenantName,
       landlordName: baseReport.landlordName,
@@ -1077,8 +1079,8 @@ const InspectNowWorkspace: React.FC = () => {
                       </select>
                     </div>
 
-                    <div className="flex items-end">
-                      <label className="for-sale-checkbox-row w-full">
+                    <div className="flex items-end gap-xs flex-wrap">
+                      <label className="for-sale-checkbox-row flex-1 min-w-[140px]">
                         <input
                           type="checkbox"
                           disabled={isLocked}
@@ -1086,7 +1088,19 @@ const InspectNowWorkspace: React.FC = () => {
                           onChange={(e) => setReport({ ...report, isForSale: e.target.checked })}
                         />
                         <span>
-                          <strong>Property is For Sale</strong> (untick for For Lease)
+                          <strong>For Sale</strong>
+                        </span>
+                      </label>
+
+                      <label className="for-sale-checkbox-row flex-1 min-w-[160px]">
+                        <input
+                          type="checkbox"
+                          disabled={isLocked}
+                          checked={Boolean(report.isVacant)}
+                          onChange={(e) => setReport({ ...report, isVacant: e.target.checked })}
+                        />
+                        <span>
+                          <strong>Vacant</strong> (For Lease)
                         </span>
                       </label>
                     </div>

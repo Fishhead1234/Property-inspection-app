@@ -49,6 +49,8 @@ interface PropertyGroup {
   address: string;
   bedrooms: number;
   isForSale: boolean;
+  isVacant: boolean;
+  isForLease: boolean;
   latestUpdatedAt: string;
   latestCreatedAt: string;
   latestReport: InspectionReport;
@@ -71,6 +73,7 @@ interface Props {
     propertyAddress: string;
     inspectionType: InspectionType;
     isForSale: boolean;
+    isVacant: boolean;
   }) => void;
   onAddInspectionForProperty: (baseReport: InspectionReport) => void;
   onOpenReport: (report: InspectionReport) => void;
@@ -121,6 +124,7 @@ export const DashboardView: React.FC<Props> = ({
   const [templateAddress, setTemplateAddress] = useState('');
   const [templateType, setTemplateType] = useState<InspectionType>('routine');
   const [templateForSale, setTemplateForSale] = useState(false);
+  const [templateVacant, setTemplateVacant] = useState(false);
 
   // Group inspections by normalized property address
   const propertyGroups = useMemo<PropertyGroup[]>(() => {
@@ -176,11 +180,16 @@ export const DashboardView: React.FC<Props> = ({
         0
       );
 
+      const groupIsForSale = sortedTimeline.some((r) => Boolean(r.isForSale));
+      const groupIsVacant = Boolean(latest.isVacant);
+
       groups.push({
         key,
         address: latest.propertyAddress || 'Untitled Property',
         bedrooms: latest.bedrooms ?? 2,
-        isForSale: sortedTimeline.some((r) => Boolean(r.isForSale)),
+        isForSale: groupIsForSale,
+        isVacant: groupIsVacant,
+        isForLease: !groupIsForSale && groupIsVacant,
         latestUpdatedAt: latest.updatedAt,
         latestCreatedAt: latest.createdAt,
         latestReport: latest,
@@ -200,7 +209,7 @@ export const DashboardView: React.FC<Props> = ({
 
     const filtered = propertyGroups.filter((group) => {
       if (listingFilter === 'sale' && !group.isForSale) return false;
-      if (listingFilter === 'lease' && group.isForSale) return false;
+      if (listingFilter === 'lease' && !group.isForLease) return false;
 
       if (!q) return true;
       if (group.address.toLowerCase().includes(q)) return true;
@@ -230,7 +239,7 @@ export const DashboardView: React.FC<Props> = ({
           );
         }
         case 'lease_first': {
-          const diff = Number(a.isForSale) - Number(b.isForSale);
+          const diff = Number(b.isForLease) - Number(a.isForLease);
           if (diff !== 0) return diff;
           return (
             new Date(b.latestCreatedAt).getTime() - new Date(a.latestCreatedAt).getTime()
@@ -258,7 +267,7 @@ export const DashboardView: React.FC<Props> = ({
     0
   );
   const saleCount = propertyGroups.filter((g) => g.isForSale).length;
-  const leaseCount = propertyGroups.length - saleCount;
+  const leaseCount = propertyGroups.filter((g) => g.isForLease).length;
 
   const handleTemplateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -266,11 +275,13 @@ export const DashboardView: React.FC<Props> = ({
       bedrooms: selectedTemplateBeds,
       propertyAddress: templateAddress.trim(),
       inspectionType: templateType,
-      isForSale: templateForSale
+      isForSale: templateForSale,
+      isVacant: templateVacant
     });
     setShowTemplateModal(false);
     setTemplateAddress('');
     setTemplateForSale(false);
+    setTemplateVacant(false);
   };
 
   return (
@@ -566,14 +577,19 @@ export const DashboardView: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  {/* For Sale / For Lease Badge */}
+                  {/* For Sale / For Lease (only when Vacant) Badge */}
                   <div className="flex flex-col items-end gap-1 shrink-0">
-                    <span
-                      className={`listing-status-badge ${group.isForSale ? 'for-sale' : 'for-lease'}`}
-                    >
-                      <Tag size={10} />
-                      <span>{group.isForSale ? 'For Sale' : 'For Lease'}</span>
-                    </span>
+                    {group.isForSale ? (
+                      <span className="listing-status-badge for-sale">
+                        <Tag size={10} />
+                        <span>For Sale</span>
+                      </span>
+                    ) : group.isForLease ? (
+                      <span className="listing-status-badge for-lease">
+                        <Tag size={10} />
+                        <span>For Lease</span>
+                      </span>
+                    ) : null}
                     {group.flaggedCount > 0 ? (
                       <span className="meta-chip warning">
                         <AlertTriangle size={11} />
@@ -781,18 +797,30 @@ export const DashboardView: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* For Sale Checkbox */}
-              <label className="for-sale-checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={templateForSale}
-                  onChange={(e) => setTemplateForSale(e.target.checked)}
-                />
-                <span>
-                  <strong>For Sale Property</strong> — tick if this property is listed for sale
-                  (otherwise marked as For Lease)
-                </span>
-              </label>
+              {/* For Sale & Vacant (For Lease) Checkboxes */}
+              <div className="form-grid-2">
+                <label className="for-sale-checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={templateForSale}
+                    onChange={(e) => setTemplateForSale(e.target.checked)}
+                  />
+                  <span>
+                    <strong>For Sale Property</strong>
+                  </span>
+                </label>
+
+                <label className="for-sale-checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={templateVacant}
+                    onChange={(e) => setTemplateVacant(e.target.checked)}
+                  />
+                  <span>
+                    <strong>Vacant</strong> (shows &ldquo;For Lease&rdquo;)
+                  </span>
+                </label>
+              </div>
 
               <div className="flex justify-end gap-xs pt-xs">
                 <button

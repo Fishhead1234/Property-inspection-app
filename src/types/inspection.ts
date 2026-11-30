@@ -97,7 +97,8 @@ export interface InspectionReport {
   title: string;
   propertyAddress: string;
   bedrooms?: number; // 0 = Studio, 1..6 = 1-6 Bedrooms
-  isForSale?: boolean; // true = For Sale, false/undefined = For Lease
+  isForSale?: boolean; // true = For Sale
+  isVacant?: boolean; // true = Vacant (displays 'For Lease' when not For Sale)
   inspectionDate: string;
   inspectionType: InspectionType;
   reportType?: ReportType; // DB enum mirror: 'routine' | 'move_in' | 'move_out' | 'pre_purchase'

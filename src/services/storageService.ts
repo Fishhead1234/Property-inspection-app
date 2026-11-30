@@ -280,6 +280,7 @@ export interface CreateReportOptions {
   bedrooms?: number;
   inspectionType?: InspectionType;
   isForSale?: boolean;
+  isVacant?: boolean;
   propertyAddress?: string;
   tenantName?: string;
   landlordName?: string;
@@ -310,6 +311,7 @@ export function createReportFromTemplate(options: CreateReportOptions = {}): Ins
     propertyAddress: options.propertyAddress || '',
     bedrooms,
     isForSale: Boolean(options.isForSale),
+    isVacant: Boolean(options.isVacant),
     inspectionDate: dateStr,
     inspectionType,
     reportType: toReportType(inspectionType),
