@@ -115,8 +115,13 @@ const InspectNowWorkspace: React.FC = () => {
     loadReports();
   }, [loadReports]);
 
-  // Sync all reports from cloud
+  const isSyncingCloudRef = useRef(false);
+  const lastAuthUserIdRef = useRef<string | null>(null);
+
+  // Sync all reports from cloud (uses delta sync to avoid re-downloading unchanged reports)
   const handleSyncCloud = useCallback(async () => {
+    if (isSyncingCloudRef.current) return;
+    isSyncingCloudRef.current = true;
     setIsSyncingCloud(true);
     try {
       const { reports: cloudReports, error } = await fetchReportsFromCloud();
@@ -126,6 +131,7 @@ const InspectNowWorkspace: React.FC = () => {
     } catch (err) {
       console.warn('Sync error:', err);
     } finally {
+      isSyncingCloudRef.current = false;
       setIsSyncingCloud(false);
     }
   }, [loadReports]);
@@ -133,6 +139,7 @@ const InspectNowWorkspace: React.FC = () => {
   // Listen to auth state changes and initial session
   useEffect(() => {
     getCurrentUser().then((user) => {
+      lastAuthUserIdRef.current = user?.id ?? null;
       setCurrentUser(user);
     });
 
@@ -140,9 +147,14 @@ const InspectNowWorkspace: React.FC = () => {
       handleSyncCloud();
     }
 
-    const unsubscribe = subscribeToAuthChanges((user) => {
+    const unsubscribe = subscribeToAuthChanges((user, _session, event) => {
+      const nextUserId = user?.id ?? null;
+      const prevUserId = lastAuthUserIdRef.current;
+      lastAuthUserIdRef.current = nextUserId;
       setCurrentUser(user);
-      if (user || isSupabaseConfigured()) {
+
+      // Only re-sync on an actual new sign-in (never on INITIAL_SESSION or hourly TOKEN_REFRESHED)
+      if (event === 'SIGNED_IN' && nextUserId && nextUserId !== prevUserId && isSupabaseConfigured()) {
         handleSyncCloud();
       }
     });

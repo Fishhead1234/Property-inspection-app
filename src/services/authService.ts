@@ -1,4 +1,4 @@
-import type { User, Session } from '@supabase/supabase-js';
+import type { User, Session, AuthChangeEvent } from '@supabase/supabase-js';
 import { getSupabaseClient } from './supabaseClient';
 
 export interface AuthState {
@@ -99,15 +99,17 @@ export async function signOut(): Promise<{ error: string | null }> {
   }
 }
 
-export function subscribeToAuthChanges(callback: (user: User | null, session: Session | null) => void) {
+export function subscribeToAuthChanges(
+  callback: (user: User | null, session: Session | null, event?: AuthChangeEvent) => void
+) {
   const client = getSupabaseClient();
   if (!client) {
     callback(null, null);
     return () => {};
   }
 
-  const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
-    callback(session?.user ?? null, session);
+  const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
+    callback(session?.user ?? null, session, event);
   });
 
   return () => {
